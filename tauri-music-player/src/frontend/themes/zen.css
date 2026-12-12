@@ -1,0 +1,319 @@
+/* Zen Theme - Dark Minimal with Soft Cyan Accents */
+:root {
+  /* Color Palette */
+  --bg-primary: #0a0e14;
+  --bg-secondary: #111827;
+  --accent: #67e8f9;
+  --accent-faint: #67e8f925;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --border-color: #1e293b;
+  
+  /* Soft cyan shades */
+  --cyan-50: #ecfeff;
+  --cyan-100: #cffafe;
+  --cyan-200: #a5f3fc;
+  --cyan-300: #67e8f9;
+  --cyan-400: #22d3ee;
+  --cyan-500: #06b6d4;
+  --cyan-600: #0891b2;
+  --cyan-700: #0e7490;
+}
+
+/* Main container */
+.zen-container {
+  background: var(--bg-primary);
+  min-height: 100vh;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text-primary);
+  position: relative;
+}
+
+/* Subtle ambient glow */
+.zen-container::before {
+  content: "";
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 600px;
+  height: 600px;
+  background: radial-gradient(circle, var(--cyan-400)15 0%, transparent 70%);
+  transform: translate(-50%, -50%);
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* Player card */
+.zen-player {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 2.5rem;
+  max-width: 420px;
+  margin: 0 auto;
+  backdrop-filter: blur(10px);
+}
+
+/* Header */
+.zen-header {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+/* Track info */
+.zen-track-info {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.zen-track-title {
+  font-size: 1.25rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin: 0 0 0.35rem 0;
+  letter-spacing: -0.01em;
+}
+
+.zen-track-artist {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Progress bar container */
+.zen-progress-container {
+  margin: 1.5rem 0;
+}
+
+.zen-progress-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.6rem;
+}
+
+/* Progress bar */
+.zen-progress-bar {
+  width: 100%;
+  height: 3px;
+  background: var(--border-color);
+  border-radius: 1.5px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.zen-progress-filled {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 1.5px;
+  transition: width 0.3s ease;
+  box-shadow: 0 0 12px var(--cyan-400)60;
+}
+
+.zen-progress-bar:hover .zen-progress-filled {
+  box-shadow: 0 0 18px var(--cyan-400)90;
+}
+
+/* Play/pause button */
+.zen-play-button {
+  width: 64px;
+  height: 64px;
+  background: transparent;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 1.5rem auto;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.zen-play-button:hover {
+  background: var(--cyan-400)20;
+  border-color: var(--cyan-300);
+  transform: scale(1.05);
+}
+
+.zen-play-button:active {
+  transform: scale(0.98);
+  background: var(--cyan-400)30;
+}
+
+.zen-play-button .zen-icon-play,
+.zen-play-button .zen-icon-pause {
+  font-size: 1.5rem;
+  color: var(--accent);
+  user-select: none;
+  transition: transform 0.2s ease;
+}
+
+.zen-play-button .zen-icon-pause {
+  display: none;
+}
+
+.zen-play-button.playing .zen-icon-play {
+  display: none;
+}
+
+.zen-play-button.playing .zen-icon-pause {
+  display: block;
+}
+
+/* Volume slider */
+.zen-volume-container {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+
+.zen-volume-icon {
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  transition: color 0.2s;
+}
+
+.zen-volume-container:hover .zen-volume-icon {
+  color: var(--accent);
+}
+
+.zen-volume-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  background: var(--border-color);
+  border-radius: 1.5px;
+  cursor: pointer;
+  outline: none;
+}
+
+.zen-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 0 10px var(--cyan-400)80;
+}
+
+.zen-volume-slider::-webkit-slider-thumb:hover {
+  background: var(--cyan-300);
+  box-shadow: 0 0 16px var(--cyan-400);
+}
+
+.zen-volume-slider::-webkit-slider-runnable-track {
+  background: var(--border-color);
+  border-radius: 1.5px;
+  height: 3px;
+}
+
+/* Seek slider */
+.zen-seek-container {
+  margin: 1rem 0;
+}
+
+.zen-seek-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: var(--border-color);
+  border-radius: 1px;
+  cursor: pointer;
+  outline: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.zen-player:hover .zen-seek-slider {
+  opacity: 1;
+}
+
+.zen-seek-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 0 8px var(--cyan-400)90;
+}
+
+.zen-seek-slider::-webkit-slider-thumb:hover {
+  background: var(--cyan-300);
+  box-shadow: 0 0 12px var(--cyan-400);
+}
+
+/* System tray controls */
+.zen-tray {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  padding-top: 1rem;
+}
+
+.zen-tray-button {
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.zen-tray-button:hover {
+  background: var(--cyan-400)10;
+  border-color: var(--cyan-400)40;
+  color: var(--accent);
+}
+
+.zen-tray-button:active {
+  transform: scale(0.95);
+}
+
+.zen-tray-button.active {
+  background: var(--cyan-400)20;
+  border-color: var(--cyan-400)60;
+  color: var(--accent);
+  box-shadow: 0 0 12px var(--cyan-400)40;
+}
+
+/* Time display */
+.zen-time-display {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Breathing animation for idle state */
+@media (prefers-reduced-motion: no-preference) {
+  .zen-idle {
+    animation: breathe 4s ease-in-out infinite;
+  }
+  
+  @keyframes breathe {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; }
+  }
+}

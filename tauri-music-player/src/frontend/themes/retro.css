@@ -1,0 +1,446 @@
+/* 80s Arcade Theme - Neon Cyan/Magenta Gradients with CRT Scanlines */
+:root {
+  /* Color Palette */
+  --bg-primary: #0d0d1a;
+  --bg-secondary: #1a1a2e;
+  --accent: #00ffff;
+  --accent-faint: #00ffff40;
+  --text-primary: #e0e0ff;
+  --text-secondary: #a0a0ff;
+  --border-color: #00ffff50;
+  
+  /* Neon elements */
+  --neon-cyan: #00ffff;
+  --neon-magenta: #ff00ff;
+  --neon-blue: #0066ff;
+  --neon-pink: #ff1493;
+}
+
+/* CRT Scanline Overlay */
+.retro-container::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.05),
+    rgba(0, 0, 0, 0.05) 1px,
+    transparent 1px,
+    transparent 2px
+  );
+  pointer-events: none;
+  z-index: 999;
+  opacity: 0.3;
+}
+
+/* Background */
+.retro-container {
+  background: linear-gradient(135deg, var(--bg-primary) 0%, var(--bg-secondary) 100%);
+  min-height: 100vh;
+  font-family: 'Courier New', monospace;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Glow effect */
+.retro-container::after {
+  content: "";
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: radial-gradient(circle, var(--neon-cyan) 0%, transparent 70%);
+  opacity: 0.05;
+  z-index: -1;
+}
+
+/* Main player container */
+.retro-player {
+  background: var(--bg-primary);
+  border: 2px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 
+    0 0 20px var(--neon-cyan),
+    0 0 40px var(--neon-cyan)40;
+  backdrop-filter: blur(10px);
+  position: relative;
+  overflow: hidden;
+}
+
+/* Neon border glow */
+.retro-player::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  right: -4px;
+  bottom: -4px;
+  background: linear-gradient(45deg, var(--neon-cyan), var(--neon-magenta), var(--neon-blue));
+  border-radius: 10px;
+  z-index: -1;
+  animation: borderGlow 3s linear infinite;
+  opacity: 0.7;
+}
+
+@keyframes borderGlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* Header with glitch effect */
+.retro-header {
+  color: var(--text-primary);
+  font-size: 1.5rem;
+  font-weight: bold;
+  text-align: center;
+  padding: 1rem;
+  text-shadow: 0 0 10px var(--neon-cyan);
+  position: relative;
+}
+
+.retro-header::after {
+  content: "™";
+  color: var(--neon-magenta);
+  margin-left: 5px;
+}
+
+/* Track info */
+.retro-track-info {
+  text-align: center;
+  padding: 1rem 2rem;
+  color: var(--text-primary);
+}
+
+.retro-track-title {
+  font-size: 1.2rem;
+  font-weight: bold;
+  color: var(--neon-cyan);
+  text-shadow: 0 0 5px var(--neon-cyan);
+  margin: 0 0 0.5rem 0;
+}
+
+.retro-track-artist {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+/* Progress bar container */
+.retro-progress-container {
+  padding: 0 2rem 1rem;
+}
+
+.retro-progress-label {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+  font-family: monospace;
+}
+
+/* Progress bar */
+.retro-progress-bar {
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: inset 0 0 5px rgba(0, 0, 0, 0.5);
+}
+
+.retro-progress-filled {
+  height: 100%;
+  background: linear-gradient(90deg, var(--neon-cyan), var(--neon-magenta));
+  border-radius: 4px;
+  transition: width 0.3s ease;
+  box-shadow: 0 0 10px var(--neon-cyan);
+  animation: progressPulse 2s infinite;
+}
+
+@keyframes progressPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+
+/* Play/pause button */
+.retro-play-button {
+  width: 120px;
+  height: 120px;
+  background: radial-gradient(circle at 30% 30%, var(--neon-cyan), #004444);
+  border: 2px solid var(--neon-cyan);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 1rem auto;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.3s ease;
+  box-shadow: 
+    0 0 20px var(--neon-cyan),
+    inset 0 0 10px rgba(0, 0, 0, 0.5);
+  font-size: 2rem;
+  color: var(--bg-primary);
+  overflow: hidden;
+}
+
+.retro-play-button::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle, transparent 30%, rgba(255, 255, 255, 0.1) 70%);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.retro-play-button:hover::before {
+  opacity: 1;
+}
+
+.retro-play-button:hover {
+  transform: scale(1.1);
+  box-shadow: 
+    0 0 30px var(--neon-cyan),
+    0 0 60px var(--neon-cyan)30,
+    inset 0 0 15px rgba(0, 0, 0, 0.7);
+  filter: hue-rotate(90deg) brightness(1.2);
+}
+
+.retro-play-button:active {
+  transform: scale(0.95);
+  box-shadow: 
+    0 0 10px var(--neon-cyan),
+    inset 0 0 20px rgba(0, 0, 0, 0.8);
+}
+
+.retro-play-button.playing .retro-icon-play {
+  display: none;
+}
+
+.retro-play-button .retro-icon-pause {
+  display: none;
+}
+
+.retro-play-button.playing .retro-icon-pause {
+  display: block;
+}
+
+.retro-play-button .retro-icon-play,
+.retro-play-button .retro-icon-pause {
+  font-size: 2.5rem;
+  color: var(--bg-primary);
+  text-shadow: 0 0 5px var(--neon-cyan);
+}
+
+/* Volume slider */
+.retro-volume-container {
+  padding: 0 2rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.retro-volume-icon {
+  color: var(--text-secondary);
+  font-size: 1.2rem;
+  transition: color 0.3s;
+}
+
+.retro-volume-container:hover .retro-volume-icon {
+  color: var(--neon-cyan);
+}
+
+.retro-volume-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  cursor: pointer;
+  outline: none;
+}
+
+.retro-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  background: var(--neon-cyan);
+  border: 1px solid var(--neon-magenta);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 0 10px var(--neon-cyan);
+}
+
+.retro-volume-slider::-webkit-slider-thumb:hover {
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 20px var(--neon-magenta);
+}
+
+.retro-volume-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, var(--neon-cyan), var(--neon-magenta));
+  border-radius: 3px;
+  height: 6px;
+}
+
+/* Seek slider */
+.retro-seek-container {
+  padding: 0 2rem 1rem;
+}
+
+.retro-seek-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 2px;
+  cursor: pointer;
+  outline: none;
+  opacity: 0;
+}
+
+.retro-player:hover .retro-seek-slider {
+  opacity: 1;
+  transition: opacity 0.3s;
+}
+
+.retro-seek-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background: var(--neon-cyan);
+  border: 1px solid var(--neon-magenta);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 0 8px var(--neon-cyan);
+}
+
+.retro-seek-slider::-webkit-slider-thumb:hover {
+  width: 16px;
+  height: 16px;
+  box-shadow: 0 0 15px var(--neon-magenta);
+}
+
+/* System tray controls */
+.retro-tray {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1rem;
+  padding-top: 0;
+}
+
+.retro-tray-button {
+  width: 32px;
+  height: 32px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  color: var(--text-secondary);
+  font-size: 1rem;
+}
+
+.retro-tray-button:hover {
+  background: var(--neon-cyan);
+  border-color: var(--neon-magenta);
+  color: var(--bg-primary);
+  box-shadow: 0 0 10px var(--neon-cyan);
+  transform: translateY(-2px);
+}
+
+.retro-tray-button:active {
+  transform: translateY(1px);
+}
+
+.retro-tray-button.active {
+  background: linear-gradient(45deg, var(--neon-cyan), var(--neon-magenta));
+  border-color: var(--neon-pink);
+  color: var(--bg-primary);
+  box-shadow: 0 0 20px var(--neon-pink);
+  animation: pulse 1s infinite;
+}
+
+@keyframes pulse {
+  0% { transform: translateY(-2px); }
+  50% { transform: translateY(-4px); }
+  100% { transform: translateY(-2px); }
+}
+
+/* Icons */
+.retro-icon-play,
+.retro-icon-pause,
+.retro-icon-volume-up,
+.retro-icon-volume-mute,
+.retro-icon-next,
+.retro-icon-prev {
+  user-select: none;
+}
+
+/* Time display */
+.retro-time-display {
+  font-family: monospace;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  text-shadow: 0 0 5px var(--neon-cyan);
+}
+
+/* Glitch animation class */
+.glitched {
+  animation: glitch 0.5s infinite alternate;
+}
+
+@keyframes glitch {
+  0% { transform: translate(0); opacity: 1; }
+  20% { transform: translate(-2px, 2px); opacity: 0.9; filter: hue-rotate(30deg); }
+  40% { transform: translate(-2px, -2px); opacity: 0.95; filter: hue-rotate(-30deg); }
+  60% { transform: translate(2px, 2px); opacity: 0.85; filter: saturate(1.5); }
+  80% { transform: translate(2px, -2px); opacity: 0.9; filter: hue-rotate(45deg); }
+  100% { transform: translate(0); opacity: 1; }
+}
+
+/* Scanline flicker effect */
+@media (prefers-reduced-motion: no-preference) {
+  .retrowave-scanlines {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.05),
+      rgba(0, 0, 0, 0.05) 1px,
+      transparent 1px,
+      transparent 2px
+    );
+    pointer-events: none;
+    z-index: 10;
+    animation: flicker 0.5s steps(2, end) infinite;
+  }
+  
+  @keyframes flicker {
+    0%, 100% { opacity: 0.3; }
+    50% { opacity: 0.15; }
+  }
+}

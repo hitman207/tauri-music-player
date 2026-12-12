@@ -1,0 +1,11 @@
+/* Tailwind entry point.
+ *
+ * Generates the utility classes used by SystemTray.svelte and
+ * SettingsModal.svelte. Processed through PostCSS (postcss.config.js).
+ * `@tailwind base` provides a small preflight reset; component styles stay
+ * scoped in their own <style> blocks so the existing plain-CSS views are
+ * unaffected.
+ */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

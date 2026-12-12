@@ -1,0 +1,306 @@
+/* Forest Theme - Nature Themed with Dark Green and Organic Textures */
+:root {
+  /* Color Palette */
+  --bg-primary: #0f1c14;
+  --bg-secondary: #16261d;
+  --accent: #4ade80;
+  --accent-faint: #4ade8025;
+  --text-primary: #f0fdf4;
+  --text-secondary: #86efac;
+  --border-color: #274d34;
+  
+  /* Forest greens & earthy tones */
+  --forest-dark: #09120c;
+  --forest-mid: #16261d;
+  --forest-light: #22c55e;
+  --leaf-green: #4ade80;
+  --earth-brown: #3f2e22;
+  --moss-accent: #a3e635;
+}
+
+/* Main container with organic feel */
+.forest-container {
+  background: linear-gradient(135deg, var(--bg-primary) 0%, var(--forest-dark) 100%);
+  min-height: 100vh;
+  font-family: 'Georgia', serif;
+  color: var(--text-primary);
+  position: relative;
+}
+
+/* Organic foliage subtle pattern overlay */
+.forest-container::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--border-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+/* Player card */
+.forest-player {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  padding: 2.25rem;
+  max-width: 400px;
+  margin: 0 auto;
+  box-shadow: 0 12px 30px rgba(9, 18, 12, 0.6), inset 0 1px 0 rgba(74, 222, 128, 0.15);
+  position: relative;
+}
+
+/* Header */
+.forest-header {
+  color: var(--text-primary);
+  font-size: 1.35rem;
+  font-weight: 600;
+  text-align: center;
+  margin-bottom: 1.25rem;
+  letter-spacing: 0.05em;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+/* Track info */
+.forest-track-info {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.forest-track-title {
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: var(--leaf-green);
+  margin: 0 0 0.35rem 0;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+.forest-track-artist {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin: 0;
+  font-style: italic;
+}
+
+/* Progress bar container */
+.forest-progress-container {
+  margin: 1.5rem 0;
+}
+
+.forest-progress-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.5rem;
+  font-family: sans-serif;
+}
+
+/* Progress bar */
+.forest-progress-bar {
+  width: 100%;
+  height: 6px;
+  background: var(--forest-dark);
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.forest-progress-filled {
+  height: 100%;
+  background: linear-gradient(90deg, var(--forest-light), var(--leaf-green));
+  border-radius: 3px;
+  transition: width 0.3s ease;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.4);
+}
+
+/* Play/pause button */
+.forest-play-button {
+  width: 68px;
+  height: 68px;
+  background: linear-gradient(135deg, var(--forest-light), var(--leaf-green));
+  border: 2px solid var(--moss-accent);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 1.5rem auto;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 6px 15px rgba(34, 197, 94, 0.3);
+}
+
+.forest-play-button:hover {
+  transform: scale(1.06);
+  box-shadow: 0 8px 20px rgba(34, 197, 94, 0.5);
+  background: linear-gradient(135deg, var(--leaf-green), var(--moss-accent));
+}
+
+.forest-play-button:active {
+  transform: scale(0.96);
+  box-shadow: 0 3px 8px rgba(34, 197, 94, 0.3);
+}
+
+.forest-play-button .forest-icon-play,
+.forest-play-button .forest-icon-pause {
+  font-size: 1.6rem;
+  color: var(--forest-dark);
+  user-select: none;
+}
+
+.forest-play-button .forest-icon-pause {
+  display: none;
+}
+
+.forest-play-button.playing .forest-icon-play {
+  display: none;
+}
+
+.forest-play-button.playing .forest-icon-pause {
+  display: block;
+}
+
+/* Volume slider */
+.forest-volume-container {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+
+.forest-volume-icon {
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  transition: color 0.3s;
+}
+
+.forest-volume-container:hover .forest-volume-icon {
+  color: var(--leaf-green);
+}
+
+.forest-volume-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  background: var(--forest-dark);
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  cursor: pointer;
+  outline: none;
+}
+
+.forest-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--leaf-green);
+  border: 1px solid var(--moss-accent);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.5);
+}
+
+.forest-volume-slider::-webkit-slider-thumb:hover {
+  background: var(--moss-accent);
+  transform: scale(1.1);
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.8);
+}
+
+.forest-volume-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, var(--forest-light), var(--leaf-green));
+  border-radius: 3px;
+  height: 6px;
+}
+
+/* Seek slider */
+.forest-seek-container {
+  margin: 1rem 0;
+}
+
+.forest-seek-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--forest-dark);
+  border-radius: 2px;
+  cursor: pointer;
+  outline: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.forest-player:hover .forest-seek-slider {
+  opacity: 1;
+}
+
+.forest-seek-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background: var(--leaf-green);
+  border: 1px solid var(--moss-accent);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.5);
+}
+
+.forest-seek-slider::-webkit-slider-thumb:hover {
+  background: var(--moss-accent);
+  transform: scale(1.2);
+}
+
+/* System tray controls */
+.forest-tray {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+.forest-tray-button {
+  width: 36px;
+  height: 36px;
+  background: var(--forest-dark);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+}
+
+.forest-tray-button:hover {
+  background: var(--forest-light);
+  border-color: var(--leaf-green);
+  color: var(--forest-dark);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(34, 197, 94, 0.3);
+}
+
+.forest-tray-button:active {
+  transform: translateY(0);
+}
+
+.forest-tray-button.active {
+  background: var(--leaf-green);
+  border-color: var(--moss-accent);
+  color: var(--forest-dark);
+  box-shadow: 0 4px 12px rgba(74, 222, 128, 0.4);
+}
+
+/* Time display */
+.forest-time-display {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  font-family: sans-serif;
+}

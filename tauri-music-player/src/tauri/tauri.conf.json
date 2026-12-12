@@ -1,0 +1,42 @@
+{
+  "identifier": "com.tauri-music-player.app",
+  "productName": "Tauri Music Player",
+  "version": "1.0.0",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "tauri": {
+    "windows": [
+      {
+        "width": 1024,
+        "height": 768,
+        "title": "Music Player",
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "systemTray": {
+      "icon": "icons/tray.svg",
+      "menuOnHover": true,
+      "tooltip": "Music Player",
+      "showOnMarquee": true
+    },
+    "security": {
+      "csp": null
+    },
+    "allowEvent": [
+      "tray-click",
+      "playback-state",
+      "download-progress",
+      "download-complete"
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "identifier": "com.tauri-music-player.app"
+  }
+}

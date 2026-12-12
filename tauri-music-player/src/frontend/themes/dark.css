@@ -1,0 +1,304 @@
+/* Dark Theme - Night Mode with Purple Accents */
+:root {
+  /* Color Palette */
+  --bg-primary: #120f1d;
+  --bg-secondary: #1a162b;
+  --accent: #a855f7;
+  --accent-faint: #a855f725;
+  --text-primary: #f3e8ff;
+  --text-secondary: #b19ac9;
+  --border-color: #2b2345;
+  
+  /* Purple shades */
+  --purple-50: #faf5ff;
+  --purple-100: #f3e8ff;
+  --purple-200: #e9d5ff;
+  --purple-400: #c084fc;
+  --purple-500: #a855f7;
+  --purple-600: #9333ea;
+  --purple-700: #7e22ce;
+  --purple-900: #581c87;
+}
+
+/* Main container */
+.dark-container {
+  background: var(--bg-primary);
+  min-height: 100vh;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  color: var(--text-primary);
+}
+
+/* Player card */
+.dark-player {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 2rem;
+  max-width: 400px;
+  margin: 0 auto;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3), 0 0 15px rgba(168, 85, 247, 0.1);
+}
+
+/* Header */
+.dark-header {
+  color: var(--text-primary);
+  font-size: 1.25rem;
+  font-weight: 600;
+  text-align: center;
+  margin-bottom: 1.25rem;
+  text-shadow: 0 0 10px rgba(168, 85, 247, 0.4);
+}
+
+/* Track info */
+.dark-track-info {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.dark-track-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 0.4rem 0;
+}
+
+.dark-track-artist {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Progress bar container */
+.dark-progress-container {
+  margin: 1.5rem 0;
+}
+
+.dark-progress-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.5rem;
+}
+
+/* Progress bar */
+.dark-progress-bar {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.dark-progress-filled {
+  height: 100%;
+  background: linear-gradient(90deg, var(--purple-600), var(--purple-400));
+  border-radius: 3px;
+  transition: width 0.3s ease;
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.5);
+}
+
+/* Play/pause button */
+.dark-play-button {
+  width: 68px;
+  height: 68px;
+  background: linear-gradient(135deg, var(--purple-500), var(--purple-700));
+  border: 2px solid var(--purple-400);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 1.5rem auto;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.4);
+}
+
+.dark-play-button:hover {
+  transform: scale(1.08);
+  box-shadow: 0 0 30px rgba(168, 85, 247, 0.7);
+  background: linear-gradient(135deg, var(--purple-400), var(--purple-600));
+}
+
+.dark-play-button:active {
+  transform: scale(0.95);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.5);
+}
+
+.dark-play-button .dark-icon-play,
+.dark-play-button .dark-icon-pause {
+  font-size: 1.6rem;
+  color: white;
+  user-select: none;
+  text-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+}
+
+.dark-play-button .dark-icon-pause {
+  display: none;
+}
+
+.dark-play-button.playing .dark-icon-play {
+  display: none;
+}
+
+.dark-play-button.playing .dark-icon-pause {
+  display: block;
+}
+
+/* Volume slider */
+.dark-volume-container {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+
+.dark-volume-icon {
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  transition: color 0.3s;
+}
+
+.dark-volume-container:hover .dark-volume-icon {
+  color: var(--purple-400);
+}
+
+.dark-volume-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  cursor: pointer;
+  outline: none;
+}
+
+.dark-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--purple-400);
+  border: 1px solid var(--purple-200);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 0 8px rgba(168, 85, 247, 0.6);
+}
+
+.dark-volume-slider::-webkit-slider-thumb:hover {
+  background: var(--purple-200);
+  box-shadow: 0 0 15px rgba(168, 85, 247, 0.9);
+  transform: scale(1.1);
+}
+
+.dark-volume-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, var(--purple-700), var(--purple-500));
+  border-radius: 3px;
+  height: 6px;
+}
+
+/* Seek slider */
+.dark-seek-container {
+  margin: 1rem 0;
+}
+
+.dark-seek-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 2px;
+  cursor: pointer;
+  outline: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.dark-player:hover .dark-seek-slider {
+  opacity: 1;
+}
+
+.dark-seek-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background: var(--purple-400);
+  border: 1px solid var(--purple-200);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 0 8px rgba(168, 85, 247, 0.6);
+}
+
+.dark-seek-slider::-webkit-slider-thumb:hover {
+  background: var(--purple-200);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.9);
+  transform: scale(1.2);
+}
+
+/* System tray controls */
+.dark-tray {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+.dark-tray-button {
+  width: 36px;
+  height: 36px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+}
+
+.dark-tray-button:hover {
+  background: var(--purple-900);
+  border-color: var(--purple-500);
+  color: var(--purple-200);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.3);
+  transform: translateY(-2px);
+}
+
+.dark-tray-button:active {
+  transform: translateY(0);
+}
+
+.dark-tray-button.active {
+  background: var(--purple-600);
+  border-color: var(--purple-400);
+  color: white;
+  box-shadow: 0 0 15px rgba(168, 85, 247, 0.6);
+}
+
+/* Time display */
+.dark-time-display {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+/* Subtle pulse animation for active elements */
+@media (prefers-reduced-motion: no-preference) {
+  .dark-pulse {
+    animation: purplePulse 3s infinite;
+  }
+  
+  @keyframes purplePulse {
+    0%, 100% { box-shadow: 0 0 15px rgba(168, 85, 247, 0.2); }
+    50% { box-shadow: 0 0 25px rgba(168, 85, 247, 0.4); }
+  }
+}

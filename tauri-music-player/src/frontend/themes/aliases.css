@@ -1,0 +1,18 @@
+/*
+ * App-level CSS variable aliases.
+ *
+ * The theme files (zen.css, retro.css, ...) each define a palette on `:root`
+ * using names like --bg-primary / --bg-secondary / --accent / --text-primary.
+ * The app markup and components reference a second, stable set of names
+ * (--bg-color, --text-color, --panel-bg, --accent-color). This sheet bridges
+ * the two so every theme recolors the whole UI.
+ *
+ * Fallbacks match the Zen theme so the UI is styled before a theme stylesheet
+ * finishes loading.
+ */
+:root {
+  --bg-color: var(--bg-primary, #0a0e14);
+  --text-color: var(--text-primary, #f1f5f9);
+  --panel-bg: var(--bg-secondary, #111827);
+  --accent-color: var(--accent, #67e8f9);
+}

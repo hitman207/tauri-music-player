@@ -1,0 +1,28 @@
+[package]
+name = "tauri-music-player"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+rodio = "0.17"
+sqlx = { version = "0.7", features = ["runtime-tokio", "sqlite"] }
+notify = "6"
+futures = "0.3"
+lazy_static = "1.4"
+walkdir = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+symphonia = { version = "0.5", features = ["default", "vorbis", "flac", "opus", "mp3", "aac", "wav", "m4a"] }
+dirs = "5"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

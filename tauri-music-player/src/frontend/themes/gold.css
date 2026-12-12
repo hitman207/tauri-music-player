@@ -1,0 +1,359 @@
+/* Gold Theme - Luxury Themed with Charcoal and Gold Accents */
+:root {
+  /* Color Palette */
+  --bg-primary: #0a0a0a;
+  --bg-secondary: #121212;
+  --accent: #d4a843;
+  --accent-faint: #d4a84325;
+  --text-primary: #fafafa;
+  --text-secondary: #a09b8c;
+  --border-color: #2a2a2a;
+  
+  /* Gold & Luxury shades */
+  --gold-pale: #f5e6c8;
+  --gold-light: #e8c56d;
+  --gold-main: #d4a843;
+  --gold-dark: #b8860b;
+  --gold-deep: #8b6914;
+  --charcoal: #0d0d0d;
+  --charcoal-light: #1a1a1a;
+}
+
+/* Main container */
+.gold-container {
+  background: var(--bg-primary);
+  min-height: 100vh;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  color: var(--text-primary);
+  position: relative;
+}
+
+/* Subtle gold dust pattern */
+.gold-container::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--gold-main) 0.5px, transparent 0.5px);
+  background-size: 60px 60px;
+  opacity: 0.08;
+  pointer-events: none;
+}
+
+/* Player card */
+.gold-player {
+  background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--charcoal-light) 100%);
+  border: 1px solid var(--gold-main);
+  border-radius: 16px;
+  padding: 2.25rem;
+  max-width: 400px;
+  margin: 0 auto;
+  box-shadow: 
+    0 10px 30px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(212, 168, 67, 0.3),
+    0 0 20px rgba(212, 168, 67, 0.1);
+  position: relative;
+}
+
+/* Gold border accent */
+.gold-player::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 10%;
+  right: 10%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--gold-main), transparent);
+}
+
+/* Header */
+.gold-header {
+  color: var(--text-primary);
+  font-size: 1.35rem;
+  font-weight: 400;
+  text-align: center;
+  margin-bottom: 1.25rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  font-family: 'Georgia', serif;
+}
+
+/* Track info */
+.gold-track-info {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.gold-track-title {
+  font-size: 1.2rem;
+  font-weight: 500;
+  color: var(--gold-light);
+  margin: 0 0 0.35rem 0;
+  font-family: 'Georgia', serif;
+  letter-spacing: 0.02em;
+}
+
+.gold-track-artist {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin: 0;
+  font-style: italic;
+}
+
+/* Progress bar container */
+.gold-progress-container {
+  margin: 1.5rem 0;
+}
+
+.gold-progress-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.5rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Progress bar */
+.gold-progress-bar {
+  width: 100%;
+  height: 3px;
+  background: var(--border-color);
+  border-radius: 1.5px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.gold-progress-filled {
+  height: 100%;
+  background: linear-gradient(90deg, var(--gold-dark), var(--gold-light));
+  border-radius: 1.5px;
+  transition: width 0.3s ease;
+  box-shadow: 0 0 8px rgba(212, 168, 67, 0.4);
+}
+
+/* Play/pause button */
+.gold-play-button {
+  width: 64px;
+  height: 64px;
+  background: linear-gradient(135deg, var(--gold-main), var(--gold-deep));
+  border: 1px solid var(--gold-light);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 1.5rem auto;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 
+    0 6px 15px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.gold-play-button:hover {
+  transform: scale(1.05);
+  box-shadow: 
+    0 8px 20px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 0 20px rgba(212, 168, 67, 0.5);
+  background: linear-gradient(135deg, var(--gold-light), var(--gold-main));
+}
+
+.gold-play-button:active {
+  transform: scale(0.96);
+  box-shadow: 
+    0 3px 8px rgba(0, 0, 0, 0.5),
+    inset 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.gold-play-button .gold-icon-play,
+.gold-play-button .gold-icon-pause {
+  font-size: 1.5rem;
+  color: var(--charcoal);
+  user-select: none;
+}
+
+.gold-play-button .gold-icon-pause {
+  display: none;
+}
+
+.gold-play-button.playing .gold-icon-play {
+  display: none;
+}
+
+.gold-play-button.playing .gold-icon-pause {
+  display: block;
+}
+
+/* Volume slider */
+.gold-volume-container {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+
+.gold-volume-icon {
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  transition: color 0.3s;
+}
+
+.gold-volume-container:hover .gold-volume-icon {
+  color: var(--gold-light);
+}
+
+.gold-volume-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: var(--border-color);
+  border-radius: 2px;
+  cursor: pointer;
+  outline: none;
+}
+
+.gold-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--gold-main);
+  border: 1px solid var(--gold-light);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 0 6px rgba(212, 168, 67, 0.5);
+}
+
+.gold-volume-slider::-webkit-slider-thumb:hover {
+  background: var(--gold-light);
+  transform: scale(1.1);
+  box-shadow: 0 0 12px rgba(212, 168, 67, 0.8);
+}
+
+.gold-volume-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, var(--gold-deep), var(--gold-main));
+  border-radius: 2px;
+  height: 4px;
+}
+
+/* Seek slider */
+.gold-seek-container {
+  margin: 1rem 0;
+}
+
+.gold-seek-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: var(--border-color);
+  border-radius: 1px;
+  cursor: pointer;
+  outline: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.gold-player:hover .gold-seek-slider {
+  opacity: 1;
+}
+
+.gold-seek-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  background: var(--gold-main);
+  border: 1px solid var(--gold-light);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 0 6px rgba(212, 168, 67, 0.5);
+}
+
+.gold-seek-slider::-webkit-slider-thumb:hover {
+  background: var(--gold-light);
+  transform: scale(1.2);
+}
+
+/* System tray controls */
+.gold-tray {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+.gold-tray-button {
+  width: 36px;
+  height: 36px;
+  background: var(--charcoal);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+}
+
+.gold-tray-button:hover {
+  background: var(--charcoal-light);
+  border-color: var(--gold-main);
+  color: var(--gold-light);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(212, 168, 67, 0.2);
+}
+
+.gold-tray-button:active {
+  transform: translateY(0);
+}
+
+.gold-tray-button.active {
+  background: var(--gold-dark);
+  border-color: var(--gold-light);
+  color: var(--charcoal);
+  box-shadow: 0 4px 15px rgba(212, 168, 67, 0.4);
+}
+
+/* Time display */
+.gold-time-display {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  letter-spacing: 0.1em;
+  font-family: 'Georgia', serif;
+}
+
+/* Subtle gold shimmer animation */
+@media (prefers-reduced-motion: no-preference) {
+  .gold-shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+  
+  .gold-shimmer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 50%;
+    height: 100%;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(212, 168, 67, 0.2),
+      transparent
+    );
+    animation: shimmer 3s infinite;
+  }
+  
+  @keyframes shimmer {
+    0% { left: -100%; }
+    100% { left: 200%; }
+  }
+}
