@@ -1,22 +1,25 @@
 use crate::models::{Song, TrackSource};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Pool, Sqlite, Row};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
+use symphonia::core::meta::{StandardVisualKey, Tag, Visual};
 use tauri::{AppHandle, Emitter, Manager, State};
 use walkdir::WalkDir;
 
-type LibraryDb = Arc<Mutex<Option<Pool<Sqlite>>>>;
-type LibraryWatcher = Arc<Mutex<Option<RecommendedWatcher>>>;
+pub type LibraryDb = Mutex<Option<Pool<Sqlite>>>;
+type LibraryWatcher = Mutex<Option<RecommendedWatcher>>;
 
 pub fn init_library_watcher(app: &AppHandle) {
-    let db = init_database().ok();
-    app.manage(LibraryDb::new(Arc::new(Mutex::new(db))));
-    app.manage(LibraryWatcher::new(Arc::new(Mutex::new(None))));
+    let db_result = tauri::async_runtime::block_on(async { init_database().await });
+    let db = db_result.ok();
+    app.manage(LibraryDb::new(db));
+    app.manage(LibraryWatcher::new(None));
 }
 
-fn init_database() -> Result<Pool<Sqlite>, sqlx::Error> {
+async fn init_database() -> Result<Pool<Sqlite>, sqlx::Error> {
     let db_path = dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("tauri-music-player")
@@ -26,28 +29,27 @@ fn init_database() -> Result<Pool<Sqlite>, sqlx::Error> {
         std::fs::create_dir_all(parent).ok();
     }
     
-    let pool = Pool::<Sqlite>::connect_lazy(&format!("sqlite:{}", db_path.display()))?;
+    let options = SqliteConnectOptions::new()
+        .filename(&db_path)
+        .create_if_missing(true);
+    let pool = SqlitePoolOptions::new().connect_with(options).await?;
     
     // Run migrations
-    tauri::async_runtime::block_on(async {
-        sqlx::query(
-            r#"
-            CREATE TABLE IF NOT EXISTS songs (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                artist TEXT NOT NULL,
-                path TEXT NOT NULL UNIQUE,
-                duration INTEGER,
-                source TEXT NOT NULL,
-                downloaded_at TEXT
-            )
-            "#
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS songs (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            artist TEXT NOT NULL,
+            path TEXT NOT NULL UNIQUE,
+            duration INTEGER,
+            source TEXT NOT NULL,
+            downloaded_at TEXT
         )
-        .execute(&pool)
-        .await?;
-        
-        Ok::<_, sqlx::Error>(())
-    })?;
+        "#
+    )
+    .execute(&pool)
+    .await?;
     
     Ok(pool)
 }
@@ -85,9 +87,75 @@ pub async fn scan_folder(
     }
     
     // Start watching this folder
-    start_watching(&path, app, db).await;
+    start_watching(Path::new(&path), app, pool).await;
     
     Ok(songs)
+}
+
+/// App-managed folder where every imported/downloaded song file is stored,
+/// so library entries never depend on the file's original location.
+pub fn get_saves_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("tauri-music-player")
+        .join("saves")
+}
+
+/// Copies a user file into the saves folder (no-op if already there).
+/// Name collisions get a ` (n)` suffix; an existing same-size file with the
+/// same name is reused (re-import dedupe via the DB path lookup downstream).
+pub async fn copy_into_saves(src: &Path) -> Result<PathBuf, String> {
+    let saves_dir = get_saves_dir();
+    tokio::fs::create_dir_all(&saves_dir)
+        .await
+        .map_err(|e| format!("Failed to create saves folder: {}", e))?;
+
+    let file_name = src
+        .file_name()
+        .ok_or_else(|| format!("Invalid file path: {}", src.display()))?;
+
+    // Already inside saves (e.g. re-uploaded from the saves folder) — keep as-is.
+    let saves_canonical = saves_dir.canonicalize().unwrap_or_else(|_| saves_dir.clone());
+    if let Ok(src_canonical) = src.canonicalize() {
+        if src_canonical.starts_with(&saves_canonical) {
+            return Ok(src.to_path_buf());
+        }
+    }
+
+    let src_len = tokio::fs::metadata(src).await.map(|m| m.len()).unwrap_or(0);
+    let mut dest = saves_dir.join(file_name);
+    if dest.exists() {
+        let same_size = tokio::fs::metadata(&dest)
+            .await
+            .map(|m| m.len() == src_len)
+            .unwrap_or(false);
+        if same_size {
+            return Ok(dest);
+        }
+        let stem = Path::new(file_name).file_stem().and_then(|s| s.to_str()).unwrap_or("song");
+        let ext = Path::new(file_name).extension().and_then(|s| s.to_str()).unwrap_or("");
+        for n in 1..1000u32 {
+            let candidate = if ext.is_empty() {
+                saves_dir.join(format!("{} ({})", stem, n))
+            } else {
+                saves_dir.join(format!("{} ({}).{}", stem, n, ext))
+            };
+            if !candidate.exists() {
+                dest = candidate;
+                break;
+            }
+        }
+    }
+
+    tokio::fs::copy(src, &dest)
+        .await
+        .map_err(|e| format!("Failed to save {} into app folder: {}", src.display(), e))?;
+    Ok(dest)
+}
+
+/// Public wrapper so other modules (e.g. downloads) can insert a file into the library.
+pub async fn add_file_to_library(pool: &Pool<Sqlite>, path: &Path) -> Result<Song, String> {
+    extract_metadata(path, pool).await
 }
 
 async fn extract_metadata(path: &Path, pool: &Pool<Sqlite>) -> Result<Song, String> {
@@ -97,7 +165,7 @@ async fn extract_metadata(path: &Path, pool: &Pool<Sqlite>) -> Result<Song, Stri
     }
     
     // Extract metadata using rodio/symphonia
-    let (title, artist, duration) = read_audio_metadata(path).await?;
+    let (title, artist, duration, artwork) = read_audio_metadata(path).await?;
     
     let id = uuid::Uuid::new_v4().to_string();
     let source = if path.to_string_lossy().contains("downloads") {
@@ -120,6 +188,7 @@ async fn extract_metadata(path: &Path, pool: &Pool<Sqlite>) -> Result<Song, Stri
                 .as_secs()
                 .to_string()
         ),
+        artwork,
     };
     
     // Insert into database
@@ -143,23 +212,96 @@ async fn extract_metadata(path: &Path, pool: &Pool<Sqlite>) -> Result<Song, Stri
     Ok(song)
 }
 
-async fn read_audio_metadata(path: &Path) -> Result<(String, String, Option<u64>), String> {
+/// Sniff an image MIME type from magic bytes, or `None` if unrecognized.
+fn sniff_image_mime(data: &[u8]) -> Option<&'static str> {
+    if data.len() >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF {
+        Some("image/jpeg")
+    } else if data.len() >= 4 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47 {
+        Some("image/png")
+    } else if data.len() >= 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Pick the best visual (front cover first, else first `image/*`) and encode
+/// it as a `data:` URL. Only jpeg/png/webp are trusted: the declared
+/// media_type is used only if it is one of those, otherwise the type is
+/// sniffed from magic bytes; visuals failing both (or exceeding 2 MiB) are
+/// skipped.
+fn visuals_to_data_url(visuals: &[Visual]) -> Option<String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+    const MAX_ARTWORK_BYTES: usize = 2 * 1024 * 1024;
+
+    // Candidate order: all FrontCover visuals in order, then the rest that
+    // look like images.
+    let front_covers = visuals
+        .iter()
+        .filter(|v| v.usage == Some(StandardVisualKey::FrontCover));
+    let others = visuals.iter().filter(|v| {
+        v.usage != Some(StandardVisualKey::FrontCover)
+            && v.media_type.to_lowercase().starts_with("image/")
+            && !v.data.is_empty()
+    });
+
+    for visual in front_covers.chain(others) {
+        if visual.data.is_empty() || visual.data.len() > MAX_ARTWORK_BYTES {
+            continue;
+        }
+        let declared = visual
+            .media_type
+            .to_lowercase()
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let mime = if matches!(declared.as_str(), "image/jpeg" | "image/png" | "image/webp") {
+            declared.as_str()
+        } else if let Some(sniffed) = sniff_image_mime(&visual.data) {
+            sniffed
+        } else {
+            continue;
+        };
+        return Some(format!("data:{};base64,{}", mime, STANDARD.encode(&visual.data)));
+    }
+
+    None
+}
+
+async fn read_audio_metadata(
+    path: &Path,
+) -> Result<(String, String, Option<u64>, Option<String>), String> {
     use symphonia::core::formats::FormatOptions;
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
     use symphonia::core::probe::Hint;
-    
+
     let source = std::fs::File::open(path).map_err(|e| format!("Failed to open file: {}", e))?;
     let mss = MediaSourceStream::new(Box::new(source), Default::default());
-    
+
     let hint = Hint::new();
     let format_opts = FormatOptions::default();
     let metadata_opts = MetadataOptions::default();
-    
-    let probed = symphonia::default::get_probe()
+
+    let mut probed = symphonia::default::get_probe()
         .format(&hint, mss, &format_opts, &metadata_opts)
         .map_err(|e| format!("Failed to probe format: {}", e))?;
-    
+
+    // Clone probed (chained) metadata BEFORE moving `probed.format` out:
+    // for MP3 the ID3v2 metadata lives here, while `format.metadata()` is
+    // empty. Owned clones survive the move.
+    let mut probed_visuals: Vec<Visual> = Vec::new();
+    let mut probed_tags: Vec<Tag> = Vec::new();
+    if let Some(metadata) = probed.metadata.get() {
+        if let Some(revision) = metadata.current() {
+            probed_visuals = revision.visuals().to_vec();
+            probed_tags = revision.tags().to_vec();
+        }
+    }
+
     let mut format = probed.format;
     let mut title = path
         .file_stem()
@@ -168,31 +310,64 @@ async fn read_audio_metadata(path: &Path) -> Result<(String, String, Option<u64>
         .to_string();
     let mut artist = "Unknown Artist".to_string();
     let mut duration = None;
-    
-    // Read metadata
-    if let Some(metadata) = format.metadata().current() {
-        for (key, value) in metadata.tags() {
-            match key.as_str() {
-                "title" => title = value.to_string(),
-                "artist" => artist = value.to_string(),
-                _ => {}
+    let mut title_found = false;
+    let mut artist_found = false;
+
+    // Read metadata, preferring format metadata as before. Cloned so the
+    // borrow ends before later `format.metadata()` / `format.tracks()` calls.
+    let format_visuals: Vec<Visual> = match format.metadata().current() {
+        Some(metadata) => {
+            for tag in metadata.tags() {
+                // Use tag.key (String) for comparison since StandardTagKey variants may differ
+                let key_str = tag.key.to_lowercase();
+                if key_str.contains("title") {
+                    title = tag.value.to_string();
+                    title_found = true;
+                } else if key_str.contains("artist") || key_str.contains("performer") {
+                    artist = tag.value.to_string();
+                    artist_found = true;
+                }
+            }
+            metadata.visuals().to_vec()
+        }
+        None => Vec::new(),
+    };
+
+    // Fall back to probed metadata tags for any field the format lacked.
+    if !title_found || !artist_found {
+        for tag in &probed_tags {
+            let key_str = tag.key.to_lowercase();
+            if !title_found && key_str.contains("title") {
+                title = tag.value.to_string();
+                title_found = true;
+            } else if !artist_found
+                && (key_str.contains("artist") || key_str.contains("performer"))
+            {
+                artist = tag.value.to_string();
+                artist_found = true;
             }
         }
     }
-    
+
+    // Artwork: probed visuals first, then format visuals.
+    let mut all_visuals = probed_visuals;
+    all_visuals.extend(format_visuals);
+    let artwork = visuals_to_data_url(&all_visuals);
+
     // Get duration from first audio track
     if let Some(track) = format.tracks().first() {
         if let Some(time_base) = track.codec_params.time_base {
             let n_frames = track.codec_params.n_frames.unwrap_or(0);
             if n_frames > 0 {
-                duration = Some(
-                    (n_frames as f64 * time_base.calc_time(n_frames).unwrap_or_default() as f64) as u64
-                );
+                // Calculate duration in milliseconds from time_base
+                // time_base.numer/denom gives seconds per frame
+                let seconds = (n_frames as f64 * time_base.numer as f64) / time_base.denom as f64;
+                duration = Some((seconds * 1000.0) as u64);
             }
         }
     }
-    
-    Ok((title, artist, duration))
+
+    Ok((title, artist, duration, artwork))
 }
 
 async fn get_song_from_db(pool: &Pool<Sqlite>, path: &Path) -> Result<Option<Song>, sqlx::Error> {
@@ -220,14 +395,14 @@ async fn get_song_from_db(pool: &Pool<Sqlite>, path: &Path) -> Result<Option<Son
             duration: row.get::<Option<i64>, _>("duration").map(|d| d as u64),
             source,
             downloaded_at: row.get("downloaded_at"),
+            artwork: None,
         }))
     } else {
         Ok(None)
     }
 }
 
-async fn start_watching(path: &Path, app: AppHandle, db: State<'_, LibraryDb>) {
-    let watcher_db = db.inner().clone();
+async fn start_watching(path: &Path, app: AppHandle, pool: Pool<Sqlite>) {
     let app_handle = app.clone();
     let watch_path = path.to_path_buf();
     
@@ -247,25 +422,19 @@ async fn start_watching(path: &Path, app: AppHandle, db: State<'_, LibraryDb>) {
     
     // Store watcher
     {
-        let mut watcher_guard = app.state::<LibraryWatcher>().inner().lock().unwrap();
+        let watcher_state = app.state::<LibraryWatcher>();
+        let mut watcher_guard = watcher_state.lock().unwrap();
         *watcher_guard = watcher;
     }
     
     // Process events
-    let pool = {
-        let db_guard = watcher_db.lock().unwrap();
-        db_guard.as_ref().map(|p| p.clone())
-    };
-    
-    if let Some(pool) = pool {
-        tauri::async_runtime::spawn(async move {
-            while let Some(event) = rx.recv().await {
-                if let Ok(event) = event {
-                    handle_fs_event(event, &pool, &app_handle).await;
-                }
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = rx.recv().await {
+            if let Ok(event) = event {
+                handle_fs_event(event, &pool, &app_handle).await;
             }
-        });
-    }
+        }
+    });
 }
 
 async fn handle_fs_event(event: Event, pool: &Pool<Sqlite>, app: &AppHandle) {
@@ -329,6 +498,56 @@ pub async fn add_to_library(
 }
 
 #[tauri::command]
+pub async fn import_files(
+    paths: Vec<String>,
+    app: AppHandle,
+    db: State<'_, LibraryDb>,
+) -> Result<Vec<Song>, String> {
+    let pool = {
+        let db_guard = db.lock().unwrap();
+        db_guard.as_ref().ok_or("Database not initialized")?.clone()
+    };
+
+    let audio_extensions = ["mp3", "flac", "wav", "ogg", "m4a", "aac", "opus"];
+
+    let mut songs = Vec::new();
+    for path_str in paths {
+        let path = Path::new(&path_str);
+        if !path.is_file() {
+            continue;
+        }
+        let has_audio_ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| audio_extensions.contains(&e.to_lowercase().as_str()))
+            .unwrap_or(false);
+        if !has_audio_ext {
+            continue;
+        }
+        // Save a copy into the app saves folder so the library entry stays
+        // valid even if the original file is later moved or deleted.
+        let saved_path = match copy_into_saves(path).await {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("Failed to save {} into app folder: {}", path_str, e);
+                continue;
+            }
+        };
+        match add_file_to_library(&pool, &saved_path).await {
+            Ok(song) => {
+                let _ = app.emit("library-updated", &song);
+                songs.push(song);
+            }
+            Err(e) => {
+                eprintln!("Failed to import {}: {}", path_str, e);
+            }
+        }
+    }
+
+    Ok(songs)
+}
+
+#[tauri::command]
 pub async fn get_library(db: State<'_, LibraryDb>) -> Result<Vec<Song>, String> {
     let pool = {
         let db_guard = db.lock().unwrap();
@@ -360,6 +579,7 @@ pub async fn get_library(db: State<'_, LibraryDb>) -> Result<Vec<Song>, String> 
                 duration: row.get::<Option<i64>, _>("duration").map(|d| d as u64),
                 source,
                 downloaded_at: row.get("downloaded_at"),
+                artwork: None,
             }
         })
         .collect();
@@ -376,13 +596,35 @@ pub async fn remove_from_library(
         let db_guard = db.lock().unwrap();
         db_guard.as_ref().ok_or("Database not initialized")?.clone()
     };
-    
+
+    // Look up the file path first so an app-owned copy in saves can be cleaned up.
+    let path_opt: Option<String> = sqlx::query_scalar("SELECT path FROM songs WHERE id = ?")
+        .bind(&song_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|e| format!("Database error: {}", e))?;
+
     sqlx::query("DELETE FROM songs WHERE id = ?")
         .bind(&song_id)
         .execute(&pool)
         .await
         .map_err(|e| format!("Database error: {}", e))?;
-    
+
+    // Delete the file only if it is the app's own copy inside the saves
+    // folder — never touch files at their original external location.
+    if let Some(path_str) = path_opt {
+        let path = PathBuf::from(&path_str);
+        let saves_dir = get_saves_dir();
+        let saves_canonical = saves_dir.canonicalize().unwrap_or_else(|_| saves_dir.clone());
+        if let Ok(path_canonical) = path.canonicalize() {
+            if path_canonical.starts_with(&saves_canonical) {
+                if let Err(e) = std::fs::remove_file(&path) {
+                    eprintln!("Failed to delete saved file {}: {}", path.display(), e);
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -403,7 +645,7 @@ pub async fn get_song(
     .fetch_optional(&pool)
     .await
     .map_err(|e| format!("Database error: {}", e))?;
-    
+
     if let Some(row) = row {
         let source_str: String = row.get("source");
         let source = match source_str.as_str() {
@@ -411,7 +653,7 @@ pub async fn get_song(
             "soundcloud" => TrackSource::SoundCloud,
             _ => TrackSource::Local,
         };
-        
+
         Ok(Some(Song {
             id: row.get("id"),
             title: row.get("title"),
@@ -420,9 +662,64 @@ pub async fn get_song(
             duration: row.get::<Option<i64>, _>("duration").map(|d| d as u64),
             source,
             downloaded_at: row.get("downloaded_at"),
+            artwork: None,
         }))
     } else {
         Ok(None)
     }
+}
+
+/// Lazily extract embedded cover art for a single file (per-play).
+/// Returns a `data:` URL, or `None` when the file is missing, unreadable,
+/// or has no usable artwork. Artwork is never stored in the database.
+#[tauri::command]
+pub async fn get_song_artwork(path: String) -> Result<Option<String>, String> {
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    let file_path = Path::new(&path);
+    if !file_path.is_file() {
+        return Ok(None);
+    }
+
+    // NOTE: symphonia-core 0.5.5 has no `MediaSourceStream::new_file`;
+    // use the same File::open + MediaSourceStream::new pattern as
+    // `read_audio_metadata`.
+    let source = match std::fs::File::open(file_path) {
+        Ok(f) => f,
+        Err(_) => return Ok(None),
+    };
+    let mss = MediaSourceStream::new(Box::new(source), Default::default());
+
+    let hint = Hint::new();
+    let format_opts = FormatOptions::default();
+    let metadata_opts = MetadataOptions::default();
+
+    let mut probed = match symphonia::default::get_probe().format(
+        &hint,
+        mss,
+        &format_opts,
+        &metadata_opts,
+    ) {
+        Ok(p) => p,
+        Err(_) => return Ok(None),
+    };
+
+    // Clone probed (chained) visuals BEFORE moving `probed.format` out.
+    let mut visuals: Vec<Visual> = Vec::new();
+    if let Some(metadata) = probed.metadata.get() {
+        if let Some(revision) = metadata.current() {
+            visuals = revision.visuals().to_vec();
+        }
+    }
+
+    let mut format = probed.format;
+    if let Some(revision) = format.metadata().current() {
+        visuals.extend(revision.visuals().iter().cloned());
+    }
+
+    Ok(visuals_to_data_url(&visuals))
 }
 

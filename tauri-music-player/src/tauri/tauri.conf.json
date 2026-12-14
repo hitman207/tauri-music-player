@@ -1,42 +1,57 @@
 {
-  "identifier": "com.tauri-music-player.app",
+  "$schema": "https://tauri.app/schema/tauri-conf.json",
   "productName": "Tauri Music Player",
+  "identifier": "com.tauri-music-player.app",
   "version": "1.0.0",
   "build": {
-    "frontendDist": "../dist",
+    "frontendDist": "../../dist",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build"
   },
-  "tauri": {
+  "app": {
     "windows": [
       {
-        "width": 1024,
-        "height": 768,
+        "label": "main",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 1024,
+        "minHeight": 700,
         "title": "Music Player",
         "resizable": true,
         "fullscreen": false
+      },
+      {
+        "label": "mini",
+        "title": "",
+        "width": 336,
+        "height": 320,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": false,
+        "backgroundColor": "#0a0e14",
+        "shadow": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": true
       }
     ],
-    "systemTray": {
-      "icon": "icons/tray.svg",
-      "menuOnHover": true,
-      "tooltip": "Music Player",
-      "showOnMarquee": true
-    },
     "security": {
       "csp": null
-    },
-    "allowEvent": [
-      "tray-click",
-      "playback-state",
-      "download-progress",
-      "download-complete"
-    ]
+    }
   },
   "bundle": {
     "active": true,
     "targets": "all",
-    "identifier": "com.tauri-music-player.app"
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
 }

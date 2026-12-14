@@ -1,321 +1,709 @@
+<script context="module" lang="ts">
+  let recommendationsCache: SearchResult[] | null = null;
+  let recommendationsPromise: Promise<SearchResult[]> | null = null;
+</script>
+
 <script lang="ts">
-  import { currentTrack, isPlaying } from '../stores/playerStore';
-  import { searchYouTube, type SearchResult } from '../commands/search';
-  import { downloadTrack } from '../commands/download';
+  import { onMount, onDestroy } from 'svelte';
+  import { writable, type Writable } from 'svelte/store';
+  import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+  import { invoke } from '@tauri-apps/api/core';
+  import { download, previewTrack } from '../commands/download';
+  import { refreshLibrary, importTracks, songToTrack, setActiveSection } from '../stores/libraryStore';
+  import type { Song } from '../commands/library';
+  import { currentTrack, isPlaying, currentTime, duration, isPreviewing, playPreview, stopPreview } from '../stores/playerStore';
 
-  let query = '';
-  let results: SearchResult[] = [];
+  export type AudioSource = 'youtube' | 'soundcloud' | 'local' | 'all';
+  export type ViewMode = 'grid' | 'list';
+  export type SortOption = 'relevance' | 'uploadDate' | 'viewCount';
+  export type QualityLevel = 'best' | 'high' | 'medium';
+  export type DownloadStatus = 'queued' | 'downloading' | 'completed' | 'failed' | 'cancelled';
+
+  export interface SearchResult {
+    id: string; title: string; artist: string; thumbnailUrl: string;
+    duration: number; views: number; source: AudioSource; url: string;
+    uploadedAt: string; fileSize: number;
+  }
+
+  export interface DownloadItem {
+    id: string; result: SearchResult; status: DownloadStatus; progress: number;
+    bytesDownloaded: number; totalBytes: number; speedBytes: number;
+    etaSeconds: number; startTime: number;
+  }
+
+  export const searchQuery: Writable<string> = writable('');
+  export const activeSource: Writable<AudioSource> = writable('youtube');
+  export const viewMode: Writable<ViewMode> = writable('grid');
+  export const sortOption: Writable<SortOption> = writable('relevance');
+  export const qualityLevel: Writable<QualityLevel> = writable('best');
+
+  if (typeof localStorage !== 'undefined') {
+    const saved = localStorage.getItem('searchview_quality');
+    if (saved === 'best' || saved === 'high' || saved === 'medium') {
+      qualityLevel.set(saved);
+    }
+  }
+
+  export const downloadQueue: Writable<DownloadItem[]> = writable([]);
+  $: activeDownloads = $downloadQueue.filter(item => item.status === 'downloading');
+
+  const SOURCES: { id: AudioSource; label: string }[] = [
+    { id: 'youtube', label: 'YouTube' },
+    { id: 'soundcloud', label: 'SoundCloud' },
+    { id: 'local', label: 'Local Files' },
+    { id: 'all', label: 'All Sources' },
+  ];
+
+  const QUALITY_OPTIONS: { id: QualityLevel; label: string; bitrate: string }[] = [
+    { id: 'best', label: 'Best', bitrate: '320 kbps' },
+    { id: 'high', label: 'High', bitrate: '192 kbps' },
+    { id: 'medium', label: 'Medium', bitrate: '128 kbps' },
+  ];
+
+  const SORT_OPTIONS: { id: SortOption; label: string }[] = [
+    { id: 'relevance', label: 'Relevance' },
+    { id: 'uploadDate', label: 'Upload date' },
+    { id: 'viewCount', label: 'View count' },
+  ];
+
+  let searchResultsData: SearchResult[] = [];
+
+  let hasSearched = false;
+  let recommendedResults: SearchResult[] = [];
+  let isLoadingRecommendations = false;
+  let recommendationsError = '';
+  let previewLoadingId: string | null = null;
+  let previewError = '';
+  const PREFETCH_HOVER_INTENT_MS = 200;
+  const PREFETCH_MAX_CONCURRENT = 2;
+  const prefetchedUrls = new Set<string>();
+  const prefetchFailedUrls = new Set<string>();
+  const prefetchInflightUrls = new Set<string>();
+  let prefetchQueue: string[] = [];
+  let prefetchActiveCount = 0;
+  let prefetchHoverTimer: ReturnType<typeof setTimeout> | null = null;
+  let prefetchPendingUrl: string | null = null;
+  $: visibleResults = hasSearched ? searchResultsData : recommendedResults;
+
+  interface BackendTrack {
+    id: string; title: string; artist: string; url: string;
+    thumbnail: string | null; duration: number | null;
+    source: 'youtube' | 'soundcloud' | 'local';
+  }
+
+  function trackToSearchResult(t: BackendTrack, source: AudioSource): SearchResult {
+    return {
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      thumbnailUrl: t.thumbnail ?? '',
+      duration: t.duration ?? 0,
+      views: 0,
+      source: (t.source === 'soundcloud' ? 'soundcloud' : 'youtube') as AudioSource,
+      url: t.url,
+      uploadedAt: '',
+      fileSize: 0,
+    };
+  }
+
   let isSearching = false;
-  let downloadingId: string | null = null;
-  let message = '';
+  let searchError = '';
+  let isUploading = false;
+  let uploadMessage = '';
+  let uploadError = '';
 
-  async function handleSearch() {
-    if (!query.trim()) return;
+  async function fetchSearchResults(query: string, source: AudioSource): Promise<SearchResult[]> {
+    const command = source === 'soundcloud' ? 'search_soundcloud' : 'search';
+    const tracks = await invoke<BackendTrack[]>(command, { query });
+    return tracks.map(t => trackToSearchResult(t, source));
+  }
+
+  async function handleSearch(): Promise<void> {
+    const query = $searchQuery.trim();
+    if (!query || isSearching) return;
+    hasSearched = true;
+
+    isSearching = true;
+    searchError = '';
+    searchResultsData = [];
     try {
-      isSearching = true;
-      message = '';
-      const res = await searchYouTube(query);
-      results = res || [];
-      if (results.length === 0) {
-        message = 'No results found.';
+      searchResultsData = await fetchSearchResults(query, $activeSource);
+      if (searchResultsData.length === 0) {
+        searchError = 'No results found. Try a different search.';
       }
     } catch (err) {
-      console.warn('Backend search failed, using mock search results:', err);
-      // Fallback mock search results
-      results = [
-        { id: '1', title: `${query} - Official Audio`, channel: 'Music Channel', duration: '3:45', thumbnail: '' },
-        { id: '2', title: `${query} (Remix)`, channel: 'Remix Station', duration: '4:20', thumbnail: '' },
-        { id: '3', title: `${query} (Live Session)`, channel: 'Acoustic Sessions', duration: '5:10', thumbnail: '' }
-      ];
+      console.error('Search failed:', err);
+      searchError = `Search failed: ${String(err)}`;
     } finally {
       isSearching = false;
     }
   }
 
-  function playResult(result: SearchResult) {
-    currentTrack.set({
-      id: result.id,
-      title: result.title,
-      artist: result.channel,
-      duration: 210,
-      source: result.id
-    });
-    isPlaying.set(true);
+  async function loadRecommendations(): Promise<void> {
+    if (recommendationsCache) {
+      recommendedResults = recommendationsCache;
+      return;
+    }
+    if (!recommendationsPromise) {
+      recommendationsPromise = (async () => {
+        const [a, b] = await Promise.allSettled([
+          fetchSearchResults('trending songs 2026', $activeSource),
+          fetchSearchResults('best cover songs', $activeSource),
+        ]);
+        const lists = [a, b]
+          .filter((r): r is PromiseFulfilledResult<SearchResult[]> => r.status === 'fulfilled')
+          .map(r => r.value);
+        if (lists.length === 0) throw new Error('Recommendations failed');
+        const merged: SearchResult[] = [];
+        const maxLen = Math.max(0, ...lists.map(list => list.length));
+        for (let i = 0; i < maxLen; i++) {
+          for (const list of lists) {
+            if (i < list.length) merged.push(list[i]);
+          }
+        }
+        const deduped = [...new Map(merged.map(item => [item.id, item] as const)).values()];
+        return deduped.slice(0, 12);
+      })();
+    }
+    isLoadingRecommendations = true;
+    recommendationsError = '';
+    try {
+      const results = await recommendationsPromise;
+      recommendationsCache = results;
+      recommendedResults = results;
+    } catch {
+      recommendationsError = 'Could not load recommendations. Check your connection and search above.';
+      recommendationsPromise = null;
+    } finally {
+      isLoadingRecommendations = false;
+    }
   }
 
-  async function handleDownload(result: SearchResult) {
+  /* ── upload from computer (native file picker) ─────────── */
+  const AUDIO_EXT = /\.(mp3|flac|wav|ogg|m4a|aac|opus)$/i;
+
+  async function handleUploadFromComputer(): Promise<void> {
+    if (isUploading) return;
+    uploadMessage = '';
+    uploadError = '';
     try {
-      downloadingId = result.id;
-      message = `Downloading ${result.title}...`;
-      await downloadTrack(result.id, '');
-      message = `Successfully downloaded: ${result.title}`;
+      const { open } = await import('@tauri-apps/plugin-dialog');
+      const selected = await open({
+        multiple: true,
+        directory: false,
+        title: 'Select audio files to upload',
+        filters: [
+          { name: 'Audio files', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'opus'] },
+        ],
+      });
+      if (!selected) return;
+      const paths = (Array.isArray(selected) ? selected : [selected]).filter(
+        (p): p is string => typeof p === 'string',
+      );
+      const audio = paths.filter(p => AUDIO_EXT.test(p));
+      if (audio.length === 0) {
+        uploadError = 'No audio files selected.';
+        return;
+      }
+      isUploading = true;
+      const songs = await invoke<Song[]>('import_files', { paths: audio });
+      importTracks(songs.map(songToTrack));
+      setActiveSection('downloads');
+      uploadMessage =
+        songs.length > 0
+          ? `Added ${songs.length} song${songs.length === 1 ? '' : 's'} to your library.`
+          : 'No new songs were added — those files may already be in your library.';
+      await refreshLibrary();
     } catch (err) {
-      console.error('Download error:', err);
-      message = `Download failed: ${err}`;
+      console.error('Upload from computer failed:', err);
+      uploadError = `Upload failed: ${String(err)}`;
     } finally {
-      downloadingId = null;
+      isUploading = false;
     }
+  }
+
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'Enter') handleSearch();
+    else if (e.key === 'Escape') clearSearch();
+  }
+
+  function clearSearch(): void {
+    searchQuery.set('');
+    searchResultsData = [];
+    searchError = '';
+    hasSearched = false;
+  }
+  function setSource(s: AudioSource): void { activeSource.set(s); }
+  function setViewMode(m: ViewMode): void { viewMode.set(m); }
+  function setSortOption(o: SortOption): void { sortOption.set(o); }
+  function setQuality(l: QualityLevel): void { qualityLevel.set(l); localStorage.setItem('searchview_quality', l); }
+  function toggleViewMode(): void { viewMode.update(m => m === 'grid' ? 'list' : 'grid'); }
+
+  function isActivePreview(result: SearchResult): boolean {
+    return $isPreviewing && $currentTrack?.id === `preview-${result.id}`;
+  }
+
+  function cancelScheduledPrefetchTimer(): void {
+    if (prefetchHoverTimer !== null) {
+      clearTimeout(prefetchHoverTimer);
+      prefetchHoverTimer = null;
+    }
+  }
+
+  function cancelScheduledPrefetch(result: SearchResult): void {
+    if (prefetchPendingUrl === result.url) {
+      cancelScheduledPrefetchTimer();
+      prefetchPendingUrl = null;
+    }
+    prefetchQueue = prefetchQueue.filter(u => u !== result.url);
+  }
+
+  function schedulePrefetch(result: SearchResult): void {
+    const url = result.url;
+    if (!url) return;
+    if (prefetchedUrls.has(url) || prefetchFailedUrls.has(url) || prefetchInflightUrls.has(url)) return;
+    if (previewLoadingId === result.id) return;
+    if (isActivePreview(result)) return;
+    if (prefetchPendingUrl === url) return;
+    cancelScheduledPrefetchTimer();
+    prefetchPendingUrl = url;
+    prefetchHoverTimer = setTimeout(() => {
+      prefetchHoverTimer = null;
+      const u = prefetchPendingUrl;
+      prefetchPendingUrl = null;
+      if (u) enqueuePrefetch(u);
+    }, PREFETCH_HOVER_INTENT_MS);
+  }
+
+  function enqueuePrefetch(url: string): void {
+    if (prefetchedUrls.has(url) || prefetchFailedUrls.has(url) || prefetchInflightUrls.has(url)) return;
+    if (prefetchQueue.includes(url)) return;
+    prefetchQueue.push(url);
+    pumpPrefetchQueue();
+  }
+
+  function pumpPrefetchQueue(): void {
+    while (prefetchActiveCount < PREFETCH_MAX_CONCURRENT && prefetchQueue.length > 0) {
+      const url = prefetchQueue.shift()!;
+      if (prefetchedUrls.has(url) || prefetchInflightUrls.has(url)) continue;
+      prefetchInflightUrls.add(url);
+      prefetchActiveCount++;
+      void previewTrack(url)
+        .then(() => prefetchedUrls.add(url))
+        .catch(() => prefetchFailedUrls.add(url))
+        .finally(() => {
+          prefetchInflightUrls.delete(url);
+          prefetchActiveCount--;
+          pumpPrefetchQueue();
+        });
+    }
+  }
+
+  function previewButtonLabel(result: SearchResult): string {
+    if (previewLoadingId === result.id) return 'Loading…';
+    return isActivePreview(result) ? 'Stop preview' : 'Preview 15s';
+  }
+
+  function previewAriaLabel(result: SearchResult): string {
+    return isActivePreview(result) ? `Stop preview "${result.title}"` : `Preview "${result.title}" (15 seconds)`;
+  }
+
+  async function togglePreview(result: SearchResult): Promise<void> {
+    if (previewLoadingId === result.id) return;
+    cancelScheduledPrefetch(result);
+    previewError = '';
+    if ($isPreviewing && $currentTrack?.id === `preview-${result.id}`) {
+      await stopPreview();
+      return;
+    }
+    previewLoadingId = result.id;
+    try {
+      await playPreview({ id: result.id, title: result.title, artist: result.artist, artwork: result.thumbnailUrl || undefined, url: result.url });
+    } catch (err) {
+      previewError = `Preview failed: ${String(err)}`;
+    } finally {
+      if (previewLoadingId === result.id) previewLoadingId = null;
+    }
+  }
+
+  function startDownload(result: SearchResult): void {
+    const item: DownloadItem = {
+      id: `dl-${Date.now()}`, result, status: 'downloading', progress: 0,
+      bytesDownloaded: 0, totalBytes: result.fileSize, speedBytes: 0,
+      etaSeconds: 0, startTime: Date.now(),
+    };
+    downloadQueue.update(q => [...q, item]);
+    // Kick off the real backend download. Empty path = backend default download dir.
+    download(result.url, '', $qualityLevel).catch(err => {
+      console.error('Download failed to start:', err);
+      downloadQueue.update(q => q.map(i => i.id === item.id ? { ...i, status: 'failed' as DownloadStatus } : i));
+    });
+  }
+
+  /* ── backend download events ────────────────────────────── */
+  interface DownloadEventPayload {
+    url: string; progress: number; status: string; speed?: number; eta?: number;
+  }
+
+  function updateQueueForUrl(url: string, patch: Partial<DownloadItem>) {
+    downloadQueue.update(queue => queue.map(i => i.result.url === url ? { ...i, ...patch } : i));
+  }
+
+  let unlisteners: UnlistenFn[] = [];
+
+  onMount(async () => {
+    void loadRecommendations();
+    try {
+      unlisteners = await Promise.all([
+        listen<DownloadEventPayload>('download-progress', (e) => {
+          const p = e.payload;
+          updateQueueForUrl(p.url, {
+            status: 'downloading',
+            progress: p.progress,
+            speedBytes: p.speed ?? 0,
+            etaSeconds: p.eta ?? 0,
+          });
+        }),
+        listen<DownloadEventPayload>('download-complete', (e) => {
+          updateQueueForUrl(e.payload.url, { status: 'completed', progress: 100, etaSeconds: 0 });
+          // The backend has persisted the song — refresh the library so it appears in the Library view.
+          refreshLibrary();
+        }),
+        listen('library-updated', () => refreshLibrary()),
+      ]);
+    } catch (err) {
+      console.error('Failed to subscribe to download events:', err);
+    }
+  });
+
+  onDestroy(() => {
+    cancelScheduledPrefetchTimer();
+    prefetchPendingUrl = null;
+    prefetchQueue = [];
+    unlisteners.forEach(fn => fn());
+  });
+
+  function cancelDownload(id: string): void {
+    downloadQueue.update(q => q.map(i => i.id === id ? { ...i, status: 'cancelled' as DownloadStatus } : i));
+    setTimeout(() => downloadQueue.update(q => q.filter(i => i.status === 'downloading' || i.status === 'queued')), 500);
+  }
+
+  function formatTime(s: number): string {
+    if (!isFinite(s)) return '0:00';
+    const m = Math.floor(Math.abs(s) / 60), sec = Math.floor(Math.abs(s) % 60);
+    return `${m}:${sec.toString().padStart(2, '0')}`;
+  }
+
+  function formatViews(v: number): string {
+    return v >= 1000000 ? `${(v/1000000).toFixed(1)}M` : v >= 1000 ? `${(v/1000).toFixed(1)}K` : `${v}`;
+  }
+
+  function getYouTubeIcon(): string {
+    return 'M12 4V1l8 3-8 3V4zm0 14v-1c0-1 1-2 1-2h0v-2h-1v-2h1v-2h-1V9h-1v2H9V9H8v2H7V9H6v2h2v2H6v2h1v2h-2v2h4v2h1v-1c0-1 1-2 1-2v-1c0-1 1-2 1-2H6V9c0-1 1-2 1-2v-1C8 6 9 5 10 5c1 0 2 1 2 2v1h2v-1c1 0 2 1 2 2v1c0 1-1 2-1 2h-2v2h2v2h-2v2h2v2h-2v2h2v2zm-1 8h2a4 4 0 1 0 0-8h-2a4 4 0 1 0 0 8z';
   }
 </script>
 
-<div class="search-view">
-  <div class="search-container">
-    <h2>Search Music & Videos</h2>
-    <div class="search-bar-row">
-      <input
-        type="text"
-        placeholder="Search YouTube or SoundCloud..."
-        bind:value={query}
-        on:keydown={(e) => e.key === 'Enter' && handleSearch()}
-      />
-      <button class="search-btn" on:click={handleSearch} disabled={isSearching}>
-        {isSearching ? 'Searching...' : 'Search'}
+<!-- Search Bar -->
+<div class="search-bar" role="search" aria-label="Search media">
+  <div class="search-input-container">
+    <div class="search-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
+        <path d={getYouTubeIcon()}/>
+      </svg>
+    </div>
+    <input type="text" placeholder="Search YouTube, SoundCloud, or local files..." bind:value={$searchQuery} on:keydown={handleKeyDown} class="search-input" aria-label="Search"/>
+    {#if $searchQuery}
+      <button type="button" class="clear-btn" on:click={clearSearch} aria-label="Clear search">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
+          <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+        </svg>
       </button>
-    </div>
-
-    {#if message}
-      <div class="message-banner">{message}</div>
     {/if}
-
-    <div class="results-container">
-      {#if results.length === 0 && !isSearching}
-        <div class="empty-state">
-          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <p>Type a query above to discover music</p>
-        </div>
-      {:else}
-        <div class="results-list">
-          {#each results as result}
-            <div class="result-card">
-              <div class="thumbnail-box">
-                {#if result.thumbnail}
-                  <img src={result.thumbnail} alt={result.title} />
-                {:else}
-                  <div class="thumb-placeholder">🎵</div>
-                {/if}
-                <span class="duration-badge">{result.duration}</span>
-              </div>
-              <div class="result-info">
-                <h4>{result.title}</h4>
-                <p>{result.channel}</p>
-              </div>
-              <div class="result-actions">
-                <button class="action-btn play-action" on:click={() => playResult(result)} title="Play Now">
-                  ▶ Play
-                </button>
-                <button
-                  class="action-btn download-action"
-                  on:click={() => handleDownload(result)}
-                  disabled={downloadingId === result.id}
-                  title="Download Track"
-                >
-                  {downloadingId === result.id ? 'Downloading...' : '⬇ Download'}
-                </button>
-              </div>
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </div>
+    <button type="button" class="search-btn" on:click={handleSearch} aria-label="Search">
+      <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
+        <path d="M21 21l-4.35-4.35m1.18-5.65A7.5 7.5 0 1 1 10.5 3a7.5 7.5 0 0 1 7.5 7.5z"/>
+      </svg>
+    </button>
   </div>
 </div>
 
+<div class="source-tabs" role="tablist" aria-label="Search sources">
+  {#each SOURCES as source}
+    <button type="button" class="source-tab" class:active={$activeSource === source.id} class:youtube={source.id === 'youtube'} class:soundcloud={source.id === 'soundcloud'} class:local={source.id === 'local'} class:grid={source.id === 'all'} on:click={() => setSource(source.id)} role="tab" aria-selected={$activeSource === source.id} aria-label={source.label}>
+      <span class="tab-label">{source.label}</span>
+    </button>
+  {/each}
+</div>
+
+{#if $activeSource === 'local'}
+  <div class="local-upload-row">
+    <button type="button" class="upload-from-computer-btn" on:click={handleUploadFromComputer} disabled={isUploading} aria-label="Upload from Computer">
+      <span>{isUploading ? 'Uploading…' : '⬆ Upload from Computer'}</span>
+    </button>
+  </div>
+{/if}
+{#if uploadMessage}
+  <div class="search-status success" role="status">{uploadMessage}</div>
+{:else if uploadError}
+  <div class="search-status error" role="alert">{uploadError}</div>
+{/if}
+
+<div class="results-controls">
+  <div class="controls-left">
+    <div class="sort-selector">
+      <span class="quality-label">Sort:</span>
+      <select bind:value={$sortOption} on:change={(e) => setSortOption(/** @type {any} */ (e.target.value))} class="sort-select" aria-label="Sort by">
+        {#each SORT_OPTIONS as option}
+          <option value={option.id}>{option.label}</option>
+        {/each}
+      </select>
+    </div>
+    <div class="quality-selector">
+      <span class="quality-label">Quality:</span>
+      <select bind:value={$qualityLevel} on:change={(e) => setQuality(/** @type {any} */ (e.target.value))} class="quality-select" aria-label="Audio quality">
+        {#each QUALITY_OPTIONS as option}
+          <option value={option.id}>{option.label}</option>
+        {/each}
+      </select>
+    </div>
+  </div>
+  <button type="button" class="view-toggle {$viewMode}" on:click={toggleViewMode} aria-label={$viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}>
+    {#if $viewMode === 'grid'}<span>Grid</span>{:else}<span>List</span>{/if}
+  </button>
+</div>
+
+{#if isSearching}
+  <div class="search-status" role="status"><span class="search-spinner" aria-hidden="true"></span>Searching…</div>
+{:else if searchError}
+  <div class="search-status error" role="alert">{searchError}</div>
+{/if}
+
+{#if previewError}
+  <div class="search-status error" role="alert">{previewError}</div>
+{/if}
+
+{#if !hasSearched && !isSearching}
+  {#if isLoadingRecommendations && !recommendedResults.length}
+    <div class="search-status" role="status"><span class="search-spinner" aria-hidden="true"></span>Loading recommendations…</div>
+  {:else if recommendationsError && !recommendedResults.length}
+    <div class="empty-state" role="status">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="26" height="26">
+          <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+        </svg>
+      </div>
+      <p class="empty-title">Recommendations unavailable</p>
+      <p class="empty-hint">{recommendationsError}</p>
+    </div>
+  {:else if recommendedResults.length}
+    <div>
+      <h2 class="empty-title">Recommended for you</h2>
+      <p class="empty-hint">Trending now & popular covers — click a song to preview 15s</p>
+    </div>
+  {:else}
+    <div class="empty-state" role="status">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="26" height="26">
+          <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+        </svg>
+      </div>
+      <p class="empty-title">Search for music</p>
+      <p class="empty-hint">Try a song title, artist or genre, then press Enter.</p>
+    </div>
+  {/if}
+{/if}
+
+{#if visibleResults.length > 0}
+  <div class="results-section" aria-label={hasSearched ? 'Search results' : 'Recommended'}>
+    {#if $viewMode === 'grid'}
+      <div class="results-grid">
+        {#each visibleResults as result}
+          <div class="result-card" class:preview-active={isActivePreview(result)} role="article" aria-labelledby={`title-${result.id}`} on:mouseenter={() => schedulePrefetch(result)} on:mouseleave={() => cancelScheduledPrefetch(result)} on:focusin={() => schedulePrefetch(result)}>
+            <div class="result-thumbnail">
+              <div class="thumbnail-placeholder" aria-hidden="true"><span>♪</span></div>
+              {#if result.thumbnailUrl}
+                <img class="result-thumb-img" src={result.thumbnailUrl} alt="" loading="lazy" decoding="async" on:error={(e) => e.currentTarget.remove()}/>
+              {/if}
+              <button type="button" class="preview-btn" on:click={() => togglePreview(result)} disabled={previewLoadingId === result.id} aria-label={previewAriaLabel(result)} aria-pressed={isActivePreview(result)}>
+                <span class="preview-overlay" aria-hidden="true">{previewLoadingId === result.id ? '…' : isActivePreview(result) ? '❚❚' : '▶'}</span>
+              </button>
+              <span class="source-badge">{result.source.toUpperCase()}</span>
+              <span class="duration-badge">{formatTime(result.duration)}</span>
+            </div>
+            <div class="result-info">
+              <h3 id={`title-${result.id}`} class="result-title" on:click={() => togglePreview(result)}>{result.title}</h3>
+              <p class="result-artist">{result.artist}</p>
+              <div class="result-meta">
+                <span class="result-views">{formatViews(result.views)} views</span>
+              </div>
+            </div>
+            <div class="result-actions">
+              <button type="button" class="action-btn" on:click={() => togglePreview(result)} disabled={previewLoadingId === result.id} aria-label={previewAriaLabel(result)} aria-pressed={isActivePreview(result)}>
+                <span>{previewButtonLabel(result)}</span>
+              </button>
+              <button type="button" class="action-btn download-btn" on:click={() => startDownload(result)} aria-label={`Download "${result.title}"`}>
+                <span>Download</span>
+              </button>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <div class="results-list">
+        {#each visibleResults as result}
+          <div class="result-list-item" class:preview-active={isActivePreview(result)} role="article" aria-labelledby={`list-title-${result.id}`} on:mouseenter={() => schedulePrefetch(result)} on:mouseleave={() => cancelScheduledPrefetch(result)} on:focusin={() => schedulePrefetch(result)}>
+            <div class="list-thumbnail">
+              <div class="thumbnail-placeholder" aria-hidden="true"><span>♪</span></div>
+              {#if result.thumbnailUrl}
+                <img class="result-thumb-img" src={result.thumbnailUrl} alt="" loading="lazy" decoding="async" on:error={(e) => e.currentTarget.remove()}/>
+              {/if}
+              <button type="button" class="preview-btn" on:click={() => togglePreview(result)} disabled={previewLoadingId === result.id} aria-label={previewAriaLabel(result)} aria-pressed={isActivePreview(result)}>
+                <span class="preview-overlay" aria-hidden="true">{previewLoadingId === result.id ? '…' : isActivePreview(result) ? '❚❚' : '▶'}</span>
+              </button>
+            </div>
+            <div class="result-info">
+              <h3 id={`list-title-${result.id}`} class="result-title" on:click={() => togglePreview(result)}>{result.title}</h3>
+              <p class="result-artist">{result.artist}</p>
+              <span class="result-duration">{formatTime(result.duration)}</span>
+            </div>
+            <div class="result-actions">
+              <button type="button" class="action-btn" on:click={() => togglePreview(result)} disabled={previewLoadingId === result.id} aria-label={previewAriaLabel(result)} aria-pressed={isActivePreview(result)}>{previewButtonLabel(result)}</button>
+              <button type="button" class="action-btn download-btn" on:click={() => startDownload(result)}>Download</button>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/if}
+
+{#if $downloadQueue.length > 0}
+  <div class="download-queue">
+    <div class="queue-title">
+      <span>Download Queue</span>
+      <span class="queue-count">{$downloadQueue.length} items</span>
+    </div>
+    {#each $downloadQueue as item}
+      <div class="queue-item">
+        <div class="queue-item-header">
+          <span class="queue-item-title">{item.result.title}</span>
+          <button type="button" class="queue-cancel" on:click={() => cancelDownload(item.id)}>×</button>
+        </div>
+        <div class="queue-progress"><div class="queue-progress-bar" style="width: {item.progress}%"></div></div>
+        <div class="queue-info"><span>{formatTime(item.etaSeconds)} left</span><span>{item.progress}%</span></div>
+      </div>
+    {/each}
+  </div>
+{/if}
+
 <style>
-  .search-view {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-    height: 100%;
-    padding: 2rem;
-    box-sizing: border-box;
-    overflow-y: auto;
+  :global(:root) {
+    --search-bg-color: var(--bg-color, #1a1a1a);
+    --search-text-color: var(--text-color, #e0e0e0);
+    --search-accent-color: var(--accent-color, #4f46e5);
+    --search-panel-bg: var(--panel-bg, #2a2a2a);
+    --search-border-color: var(--border-color, #404040);
+    --search-input-bg: var(--input-bg, #3a3a3a);
+    --search-input-border: var(--input-border, #505050);
+    --search-primary: var(--primary-color, #6366f1);
+    --search-secondary: var(--secondary-color, #8b5cf6);
+    --search-success: var(--success-color, #22c55e);
+    --search-danger: var(--danger-color, #ef4444);
+    --search-card-bg: var(--card-bg, #2a2a2a);
+    --search-card-border: var(--card-border, #404040);
+    --search-hover: var(--hover-color, #3a3a3a);
   }
 
-  .search-container {
-    max-width: 800px;
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-  }
-
-  .search-container h2 {
-    margin: 0;
-    font-size: 1.75rem;
-    font-weight: 600;
-  }
-
-  .search-bar-row {
-    display: flex;
-    gap: 0.75rem;
-  }
-
-  .search-bar-row input {
-    flex: 1;
-    padding: 0.875rem 1.25rem;
-    background: var(--panel-bg);
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-    color: var(--text-color);
-    font-size: 1rem;
-    outline: none;
-    transition: border-color 0.2s;
-  }
-
-  .search-bar-row input:focus {
-    border-color: var(--accent-color);
-  }
-
-  .search-btn {
-    padding: 0 2rem;
-    background: var(--accent-color);
-    color: var(--bg-color);
-    border: none;
-    border-radius: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: opacity 0.2s;
-  }
-
-  .search-btn:hover {
-    opacity: 0.9;
-  }
-
-  .message-banner {
-    padding: 0.875rem 1.25rem;
-    background: var(--panel-bg);
-    border: 1px solid var(--accent-color);
-    border-radius: 8px;
-    font-size: 0.95rem;
-  }
-
-  .results-container {
-    margin-top: 1rem;
-  }
-
-  .empty-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 5rem 2rem;
-    color: var(--text-color);
-    opacity: 0.5;
-    gap: 1rem;
-  }
-
-  .search-icon {
-    width: 64px;
-    height: 64px;
-  }
-
-  .results-list {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-
-  .result-card {
-    display: flex;
-    align-items: center;
-    gap: 1.25rem;
-    padding: 1rem;
-    background: var(--panel-bg);
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-    transition: border-color 0.2s;
-  }
-
-  .result-card:hover {
-    border-color: var(--accent-color);
-  }
-
-  .thumbnail-box {
-    position: relative;
-    width: 100px;
-    height: 60px;
-    border-radius: 8px;
-    overflow: hidden;
-    background: var(--bg-color);
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .thumbnail-box img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .thumb-placeholder {
-    font-size: 1.5rem;
-  }
-
-  .duration-badge {
-    position: absolute;
-    bottom: 4px;
-    right: 4px;
-    background: rgba(0, 0, 0, 0.75);
-    color: white;
-    font-size: 0.675rem;
-    padding: 2px 4px;
-    border-radius: 4px;
-    font-family: monospace;
-  }
-
-  .result-info {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .result-info h4 {
-    margin: 0 0 0.25rem 0;
-    font-size: 1rem;
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .result-info p {
-    margin: 0;
-    font-size: 0.85rem;
-    opacity: 0.7;
-  }
-
-  .result-actions {
-    display: flex;
-    gap: 0.5rem;
-  }
-
-  .action-btn {
-    padding: 0.5rem 1rem;
-    border-radius: 8px;
-    font-size: 0.85rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.2s;
-  }
-
-  .play-action {
-    background: var(--accent-color);
-    color: var(--bg-color);
-    border: none;
-  }
-
-  .download-action {
-    background: transparent;
-    color: var(--text-color);
-    border: 1px solid var(--border-color);
-  }
-
-  .download-action:hover {
-    border-color: var(--accent-color);
-  }
+  .search-bar { position: relative; margin-bottom: 1.25rem; }
+  .search-input-container { display: flex; align-items: center; gap: 0.5rem; background: var(--search-input-bg); border: 1px solid var(--search-input-border); border-radius: 999px; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); transition: border-color 0.2s, box-shadow 0.2s; }
+  .search-input-container:focus-within { border-color: var(--search-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--search-primary) 25%, transparent); }
+  .search-icon { display: flex; flex: none; color: var(--search-secondary); }
+  .search-input { flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: var(--search-text-color); font-size: 1rem; }
+  .search-input::placeholder { color: var(--search-text-color); opacity: 0.55; }
+  .clear-btn, .search-btn { display: flex; align-items: center; justify-content: center; flex: none; border: none; cursor: pointer; border-radius: 999px; transition: background 0.2s, color 0.2s, opacity 0.2s; }
+  .clear-btn { background: transparent; color: var(--search-text-color); opacity: 0.7; padding: 0.35rem; }
+  .clear-btn:hover { background: var(--search-hover); opacity: 1; }
+  .search-btn { background: var(--search-primary); color: white; padding: 0.5rem; }
+  .search-btn:hover { background: var(--search-secondary); }
+  .clear-btn:focus-visible, .search-btn:focus-visible, .source-tab:focus-visible, .view-toggle:focus-visible, .action-btn:focus-visible, .preview-btn:focus-visible, .upload-from-computer-btn:focus-visible, .queue-cancel:focus-visible { outline: 2px solid var(--search-primary); outline-offset: 2px; }
+  .source-tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; background: var(--search-panel-bg); border: 1px solid var(--search-border-color); padding: 0.25rem; border-radius: 999px; }
+  .source-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.5rem; background: transparent; border: none; color: var(--search-text-color); opacity: 0.75; padding: var(--space-1) var(--space-2); border-radius: 999px; cursor: pointer; font-size: 0.875rem; font-weight: 600; transition: background 0.2s, color 0.2s, opacity 0.2s; }
+  .source-tab:hover:not(.active) { background: var(--search-hover); opacity: 1; }
+  .source-tab.active { background: var(--search-primary); color: white; opacity: 1; }
+  .source-tab.youtube.active { background: #ff0000; }
+  .source-tab.soundcloud.active { background: #ff5500; }
+  .source-tab.local.active { background: var(--search-success); }
+  .source-tab.grid.active { background: var(--search-secondary); }
+  .tab-label { pointer-events: none; }
+  .search-status { display: flex; align-items: center; justify-content: center; gap: 0.6rem; padding: var(--space-2) var(--space-2); margin-bottom: 1rem; border-radius: 0.75rem; background: var(--search-panel-bg); border: 1px solid var(--search-border-color); color: var(--search-text-color); text-align: center; }
+  .search-status.error { background: color-mix(in srgb, var(--search-danger) 12%, transparent); border-color: color-mix(in srgb, var(--search-danger) 40%, transparent); color: var(--search-danger); }
+  .search-status.success { background: color-mix(in srgb, var(--search-success) 12%, transparent); border-color: color-mix(in srgb, var(--search-success) 40%, transparent); color: var(--search-success); }
+  .search-spinner { flex: none; width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--search-border-color); border-top-color: var(--search-primary); animation: search-spin 0.8s linear infinite; }
+  @keyframes search-spin { to { transform: rotate(360deg); } }
+  .empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: var(--space-5) var(--space-2); margin-bottom: 1rem; border-radius: 0.9rem; border: 1px dashed var(--search-border-color); background: var(--search-panel-bg); text-align: center; }
+  .empty-icon { display: flex; align-items: center; justify-content: center; width: 3.25rem; height: 3.25rem; border-radius: 999px; background: var(--search-input-bg); color: var(--search-secondary); margin-bottom: 0.35rem; }
+  .empty-title { margin: 0; font-size: 1rem; font-weight: 700; color: var(--search-text-color); }
+  .empty-hint { margin: 0; font-size: 0.85rem; color: var(--search-text-color); opacity: 0.65; }
+  .local-upload-row { display: flex; margin-bottom: 1rem; }
+  .upload-from-computer-btn { background: var(--search-success); border: none; color: white; padding: 0.6rem 1.1rem; border-radius: 999px; cursor: pointer; font-size: 0.875rem; font-weight: 600; transition: background 0.2s, opacity 0.2s; }
+  .upload-from-computer-btn:hover:not(:disabled) { background: var(--search-primary); }
+  .upload-from-computer-btn:disabled { opacity: 0.6; cursor: default; }
+  .results-controls { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem; background: var(--search-panel-bg); border: 1px solid var(--search-border-color); border-radius: 0.9rem; padding: var(--space-1); }
+  .controls-left { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+  .sort-selector, .quality-selector { display: flex; align-items: center; gap: 0.5rem; }
+  .quality-label { font-size: 0.8rem; font-weight: 600; color: var(--search-text-color); opacity: 0.75; }
+  .sort-select, .quality-select { background: var(--search-input-bg); border: 1px solid var(--search-input-border); border-radius: 0.55rem; padding: var(--space-1) var(--space-2); color: var(--search-text-color); font-size: 0.875rem; cursor: pointer; }
+  .sort-select:focus-visible, .quality-select:focus-visible { outline: none; border-color: var(--search-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--search-primary) 25%, transparent); }
+  .view-toggle { background: var(--search-input-bg); border: 1px solid var(--search-input-border); color: var(--search-text-color); padding: var(--space-1) var(--space-2); border-radius: 0.55rem; cursor: pointer; font-size: 0.875rem; font-weight: 600; min-width: 5rem; transition: border-color 0.2s, color 0.2s, background 0.2s; }
+  .view-toggle:hover { border-color: var(--search-primary); color: var(--search-primary); }
+  .results-section { margin-bottom: 0.5rem; }
+  .results-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--media-thumb-width) * 2), 1fr)); gap: var(--space-3); }
+  .results-list { display: flex; flex-direction: column; gap: var(--space-1); }
+  .result-card, .result-list-item { background: var(--search-card-bg); border: 1px solid var(--search-card-border); border-radius: 0.9rem; overflow: hidden; transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s; }
+  .result-card { display: flex; flex-direction: column; }
+  .result-card:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--search-primary) 45%, var(--search-card-border)); box-shadow: 0 14px 28px rgba(0, 0, 0, 0.35); }
+  .result-list-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
+  .result-list-item:hover { border-color: color-mix(in srgb, var(--search-primary) 45%, var(--search-card-border)); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25); }
+  .result-thumbnail { position: relative; width: 100%; aspect-ratio: 16 / 9; background: var(--search-input-bg); overflow: hidden; flex: none; }
+  .list-thumbnail { position: relative; flex: none; width: var(--media-thumb-width); aspect-ratio: 16 / 9; border-radius: 0.55rem; background: var(--search-input-bg); overflow: hidden; }
+  .thumbnail-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--search-secondary); font-size: 1.75rem; background: linear-gradient(135deg, color-mix(in srgb, var(--search-primary) 22%, var(--search-card-bg)), color-mix(in srgb, var(--search-secondary) 18%, var(--search-card-bg))); }
+  .result-thumb-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .preview-btn { position: absolute; inset: 0; background: transparent; border: none; cursor: pointer; display: grid; place-items: center; padding: 0; }
+  .preview-overlay { display: flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: white; font-size: 1rem; line-height: 1; pointer-events: none; transition: background 0.2s; }
+  .list-thumbnail .preview-overlay { width: 2rem; height: 2rem; font-size: 0.8rem; }
+  .preview-btn:hover .preview-overlay { background: var(--search-primary); }
+  .preview-btn:disabled { cursor: default; }
+  .result-card.preview-active, .result-list-item.preview-active { border-color: var(--search-primary); }
+  .source-badge, .duration-badge { position: absolute; z-index: 1; background: rgba(0, 0, 0, 0.6); color: white; padding: 0.2rem 0.5rem; border-radius: 999px; font-size: 0.65rem; font-weight: 700; line-height: 1.2; }
+  .source-badge { top: 0.5rem; left: 0.5rem; letter-spacing: 0.04em; text-transform: uppercase; }
+  .duration-badge { bottom: 0.5rem; right: 0.5rem; }
+  .result-info { flex: 1; min-width: 0; padding: var(--space-2); display: flex; flex-direction: column; gap: 0.3rem; }
+  .result-list-item .result-info { padding: 0.25rem 0; }
+  .result-title { margin: 0; font-size: 0.9rem; font-weight: 600; line-height: 1.35; color: var(--search-text-color); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .result-list-item .result-title { -webkit-line-clamp: 1; }
+  .result-artist { margin: 0; font-size: 0.8rem; color: var(--search-text-color); opacity: 0.65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .result-meta { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--search-text-color); opacity: 0.55; margin-top: auto; padding-top: 0.25rem; }
+  .result-views { font-size: 0.8125rem; }
+  .result-duration { align-self: flex-start; background: var(--search-input-bg); border-radius: 999px; padding: 0.15rem 0.5rem; font-size: 0.7rem; font-weight: 600; color: var(--search-text-color); }
+  .result-actions { padding: 0 0.85rem 0.85rem; margin-top: auto; }
+  .result-list-item .result-actions { padding: 0; margin-top: 0; flex: none; }
+  .action-btn { display: flex; align-items: center; justify-content: center; gap: 0.25rem; background: transparent; border: 1px solid var(--search-border-color); border-radius: 0.6rem; padding: 0.25rem 0.5rem; color: var(--search-text-color); cursor: pointer; font-size: 0.75rem; transition: background 0.2s, border-color 0.2s, color 0.2s; }
+  .action-btn.download-btn { width: 100%; background: var(--search-primary); border-color: var(--search-primary); color: white; padding: var(--space-1) var(--space-2); font-size: 0.85rem; font-weight: 600; }
+  .result-list-item .action-btn.download-btn { width: auto; }
+  .action-btn.download-btn:hover { background: var(--search-secondary); border-color: var(--search-secondary); }
+  .download-queue { position: sticky; bottom: var(--space-2); z-index: 20; margin-top: var(--space-3); margin-bottom: var(--space-2); padding: var(--space-2); background: var(--search-card-bg); border-radius: 0.9rem; border: 1px solid var(--search-card-border); box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.35); max-height: 42vh; overflow-y: auto; }
+  .queue-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem; font-size: 0.95rem; font-weight: 700; color: var(--search-text-color); }
+  .queue-count { background: var(--search-input-bg); border-radius: 999px; padding: 0.15rem 0.55rem; font-size: 0.75rem; font-weight: 600; color: var(--search-text-color); opacity: 0.8; }
+  .queue-item { padding: var(--space-1) 0; border-bottom: 1px solid var(--search-border-color); }
+  .queue-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .queue-item-header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+  .queue-item-title { flex: 1; min-width: 0; font-size: 0.85rem; font-weight: 600; color: var(--search-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .queue-progress { width: 100%; height: 6px; background: var(--search-input-bg); border-radius: 999px; margin-top: 0.5rem; overflow: hidden; }
+  .queue-progress-bar { height: 100%; background: var(--search-primary); border-radius: 999px; transition: width 0.2s; }
+  .queue-info { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--search-text-color); opacity: 0.65; margin-top: 0.35rem; }
+  .queue-cancel { flex: none; display: flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; background: transparent; border: none; border-radius: 999px; color: var(--search-danger); cursor: pointer; font-size: 1.1rem; line-height: 1; opacity: 0.75; transition: background 0.2s, opacity 0.2s; }
+  .queue-cancel:hover { background: var(--search-input-bg); opacity: 1; }
+  @media (max-width: 700px) { .results-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); } }
+  @media (max-width: 600px) { .source-tabs { flex-wrap: wrap; border-radius: 1rem; } .source-tab { flex: 1 1 40%; } .results-controls { align-items: stretch; } .controls-left { flex: 1 1 100%; } .sort-selector, .quality-selector { flex: 1; } .sort-select, .quality-select { flex: 1; min-width: 0; } .view-toggle { flex: 1; } }
+  @media (max-width: 480px) { .results-grid { grid-template-columns: 1fr; } .list-thumbnail { width: 84px; } .result-list-item .action-btn.download-btn { padding: 0.5rem 0.7rem; font-size: 0.8rem; } }
 </style>

@@ -21,10 +21,11 @@
     cycleRepeat,
     previousTrack,
     nextTrack,
+    lastPlaybackError,
+    isSeeking,
     type Theme
   } from '../stores/playerStore';
 
-  let isSeeking = false;
   let volumeBeforeMute = 80;
   let rafId: number;
 
@@ -36,41 +37,26 @@
     }
 
     switch (e.code) {
-      case 'Space':
+      case 'Space': {
+        const t = e.target as HTMLElement | null;
+        if (e.repeat) return;
+        if (t && (t.tagName === 'BUTTON' || t.tagName === 'A' || t.tagName === 'SELECT' || t.closest?.('button'))) return;
         e.preventDefault();
         playPause();
         break;
+      }
       case 'ArrowRight':
         if (e.shiftKey) {
           nextTrack();
-        } else {
-          skipForward();
         }
         break;
       case 'ArrowLeft':
         if (e.shiftKey) {
           previousTrack();
-        } else {
-          skipBackward();
         }
         break;
-      case 'ArrowUp':
-        e.preventDefault();
-        volume.update(v => Math.min(100, v + 5));
-        break;
-      case 'ArrowDown':
-        e.preventDefault();
-        volume.update(v => Math.max(0, v - 5));
-        break;
-      case 'KeyM':
-        toggleMute();
-        break;
-      case 'KeyS':
-        toggleShuffle();
-        break;
-      case 'KeyR':
-        cycleRepeat();
-        break;
+      // Plain arrows / volume / M / S / R are handled globally in App.svelte.
+      // Handling them here too double-fired (e.g. ±30s jumps, double toggles).
     }
   }
 
@@ -83,71 +69,116 @@
   });
 
   // Handle progress bar click/drag
-  function handleProgressClick(e: MouseEvent) {
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const percent = ((e.clientX - rect.left) / rect.width) * 100;
-    seek(percent);
+  function removeProgressListeners() {
+    window.removeEventListener('mousemove', handleProgressMouseMove);
+    window.removeEventListener('mouseup', handleProgressMouseUp);
+    window.removeEventListener('touchmove', handleProgressTouchMove);
+    window.removeEventListener('touchend', handleProgressTouchEnd);
+    window.removeEventListener('touchcancel', handleProgressCancel);
+    window.removeEventListener('blur', handleProgressCancel);
+  }
+
+  function cleanupProgressDrag() {
+    removeProgressListeners();
+    isSeeking.set(false);
+  }
+
+  function handleProgressCancel() {
+    cleanupProgressDrag();
   }
 
   function handleProgressMouseDown(e: MouseEvent) {
-    isSeeking = true;
-    handleProgressClick(e);
+    isSeeking.set(true);
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const percent = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+    if ($duration > 0) {
+      currentTime.set((percent / 100) * $duration);
+    }
     window.addEventListener('mousemove', handleProgressMouseMove);
     window.addEventListener('mouseup', handleProgressMouseUp);
+    window.addEventListener('touchcancel', handleProgressCancel);
+    window.addEventListener('blur', handleProgressCancel);
   }
 
   function handleProgressMouseMove(e: MouseEvent) {
-    if (!isSeeking) return;
+    if ((e as MouseEvent).buttons !== 1) { cleanupProgressDrag(); return; }
+    if (!$isSeeking) return;
     const progressBar = document.querySelector('.progress-bar') as HTMLElement;
     if (progressBar) {
       const rect = progressBar.getBoundingClientRect();
       const percent = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-      currentTime.subscribe(duration => {
-        if (duration > 0) {
-          currentTime.set((percent / 100) * duration);
-        }
-      })();
+      const d = $duration;
+      if (d > 0) {
+        currentTime.set((percent / 100) * d);
+      }
     }
   }
 
-  function handleProgressMouseUp() {
-    isSeeking = false;
-    window.removeEventListener('mousemove', handleProgressMouseMove);
-    window.removeEventListener('mouseup', handleProgressMouseUp);
+  async function handleProgressMouseUp(e: MouseEvent) {
+    const progressBar = document.querySelector('.progress-bar') as HTMLElement;
+    let percent: number | null = null;
+    if (progressBar) {
+      const rect = progressBar.getBoundingClientRect();
+      percent = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+    }
+    removeProgressListeners();
+    try {
+      if (percent !== null) {
+        await seek(percent);
+      }
+    } finally {
+      isSeeking.set(false);
+    }
   }
 
   // Touch support for mobile
   function handleProgressTouchStart(e: TouchEvent) {
-    isSeeking = true;
+    e.preventDefault();
+    isSeeking.set(true);
     const touch = e.touches[0];
     const progressBar = e.currentTarget as HTMLElement;
     const rect = progressBar.getBoundingClientRect();
-    const percent = ((touch.clientX - rect.left) / rect.width) * 100;
-    seek(percent);
+    const percent = Math.max(0, Math.min(100, ((touch.clientX - rect.left) / rect.width) * 100));
+    if ($duration > 0) {
+      currentTime.set((percent / 100) * $duration);
+    }
     window.addEventListener('touchmove', handleProgressTouchMove, { passive: false });
     window.addEventListener('touchend', handleProgressTouchEnd);
+    window.addEventListener('touchcancel', handleProgressCancel);
+    window.addEventListener('blur', handleProgressCancel);
   }
 
   function handleProgressTouchMove(e: TouchEvent) {
-    if (!isSeeking) return;
+    if (!$isSeeking) return;
     e.preventDefault();
     const touch = e.touches[0];
     const progressBar = document.querySelector('.progress-bar') as HTMLElement;
     if (progressBar) {
       const rect = progressBar.getBoundingClientRect();
       const percent = Math.max(0, Math.min(100, ((touch.clientX - rect.left) / rect.width) * 100));
-      currentTime.subscribe(duration => {
-        if (duration > 0) {
-          currentTime.set((percent / 100) * duration);
-        }
-      })();
+      const d = $duration;
+      if (d > 0) {
+        currentTime.set((percent / 100) * d);
+      }
     }
   }
 
-  function handleProgressTouchEnd() {
-    isSeeking = false;
-    window.removeEventListener('touchmove', handleProgressTouchMove);
-    window.removeEventListener('touchend', handleProgressTouchEnd);
+  async function handleProgressTouchEnd(e: TouchEvent) {
+    const touch = e.changedTouches[0];
+    const progressBar = document.querySelector('.progress-bar') as HTMLElement;
+    let percent: number | null = null;
+    if (progressBar && touch) {
+      const rect = progressBar.getBoundingClientRect();
+      percent = Math.max(0, Math.min(100, ((touch.clientX - rect.left) / rect.width) * 100));
+    }
+    removeProgressListeners();
+    try {
+      if (percent !== null) {
+        await seek(percent);
+      }
+    } finally {
+      isSeeking.set(false);
+    }
   }
 
   // Volume slider handlers
@@ -164,7 +195,7 @@
   }
 
   function handleVolumeMouseMove(e: MouseEvent) {
-    const volumeBar = document.querySelector('.volume-bar') as HTMLElement;
+    const volumeBar = /** @type {HTMLElement} */ (document.querySelector('.volume-bar'));
     if (volumeBar) {
       const rect = volumeBar.getBoundingClientRect();
       const percent = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
@@ -191,7 +222,7 @@
   function handleVolumeTouchMove(e: TouchEvent) {
     e.preventDefault();
     const touch = e.touches[0];
-    const volumeBar = document.querySelector('.volume-bar') as HTMLElement;
+    const volumeBar = /** @type {HTMLElement} */ (document.querySelector('.volume-bar'));
     if (volumeBar) {
       const rect = volumeBar.getBoundingClientRect();
       const percent = Math.max(0, Math.min(100, ((touch.clientX - rect.left) / rect.width) * 100));
@@ -210,6 +241,7 @@
   <div class="progress-section" aria-label="Playback progress">
     <div
       class="progress-bar"
+      class:seeking={$isSeeking}
       role="slider"
       aria-label="Playback position"
       aria-valuemin="0"
@@ -217,15 +249,14 @@
       aria-valuenow={$progress}
       aria-valuetext="{$formattedCurrentTime} of {$formattedDuration}"
       tabIndex={0}
-      on:click={handleProgressClick}
       on:mousedown={handleProgressMouseDown}
       on:touchstart={handleProgressTouchStart}
-      on:keydown={(e: KeyboardEvent) => {
+      on:keydown={(e) => {
         if (e.key === 'ArrowRight') {
-          e.preventDefault();
+          e.preventDefault(); e.stopPropagation();
           skipForward();
         } else if (e.key === 'ArrowLeft') {
-          e.preventDefault();
+          e.preventDefault(); e.stopPropagation();
           skipBackward();
         }
       }}
@@ -411,18 +442,18 @@
       on:click={handleVolumeClick}
       on:mousedown={handleVolumeMouseDown}
       on:touchstart={handleVolumeTouchStart}
-      on:keydown={(e: KeyboardEvent) => {
+      on:keydown={(e) => {
         if (e.key === 'ArrowRight') {
-          e.preventDefault();
+          e.preventDefault(); e.stopPropagation();
           volume.update(v => Math.min(100, v + 5));
         } else if (e.key === 'ArrowLeft') {
-          e.preventDefault();
+          e.preventDefault(); e.stopPropagation();
           volume.update(v => Math.max(0, v - 5));
         } else if (e.key === 'Home') {
-          e.preventDefault();
+          e.preventDefault(); e.stopPropagation();
           setVolume(100);
         } else if (e.key === 'End') {
-          e.preventDefault();
+          e.preventDefault(); e.stopPropagation();
           setVolume(0);
         }
       }}
@@ -436,6 +467,8 @@
       </div>
     </div>
   </div>
+
+  {#if $lastPlaybackError}<div class="playback-error" role="alert">{$lastPlaybackError}</div>{/if}
 </div>
 
 <style>
@@ -444,15 +477,22 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 1rem;
+    gap: var(--space-2);
     width: 100%;
     max-width: 600px;
-    padding: 1.5rem;
+    padding: var(--space-4);
     background: var(--panel-bg);
     border: 1px solid var(--border-color);
     border-radius: 16px;
     color: var(--text-color);
     font-family: inherit;
+  }
+
+  .playback-error {
+    color: #ef4444;
+    font-size: 0.875rem;
+    text-align: center;
+    padding: 0.25rem 0.5rem;
   }
 
   /* Progress Section */
@@ -552,7 +592,7 @@
   .main-controls {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: var(--space-2);
     flex-wrap: wrap;
     justify-content: center;
   }
@@ -595,14 +635,14 @@
 
   /* Shuffle Button */
   .shuffle-btn {
-    width: 40px;
-    height: 40px;
+    width: var(--control-size-sm);
+    height: var(--control-size-sm);
   }
 
   /* Skip Buttons (15s) */
   .skip-btn {
-    width: 44px;
-    height: 44px;
+    width: var(--control-size-md);
+    height: var(--control-size-md);
     flex-direction: column;
     gap: 2px;
     padding: 4px;
@@ -620,8 +660,8 @@
   /* Previous/Next Buttons */
   .prev-btn,
   .next-btn {
-    width: 48px;
-    height: 48px;
+    width: var(--control-size-md);
+    height: var(--control-size-md);
   }
 
   .prev-btn .icon,
@@ -632,8 +672,8 @@
 
   /* Play/Pause Button - Large Central */
   .play-pause-btn {
-    width: 72px;
-    height: 72px;
+    width: var(--control-size-lg);
+    height: var(--control-size-lg);
     border-radius: 50%;
     z-index: 1;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
@@ -671,8 +711,8 @@
 
   /* Repeat Button */
   .repeat-btn {
-    width: 40px;
-    height: 40px;
+    width: var(--control-size-sm);
+    height: var(--control-size-sm);
     position: relative;
   }
 
@@ -703,12 +743,12 @@
     align-items: center;
     gap: 0.75rem;
     width: 100%;
-    max-width: 200px;
+    max-width: calc(var(--control-size-sm) * 5);
   }
 
   .volume-btn {
-    width: 40px;
-    height: 40px;
+    width: var(--control-size-sm);
+    height: var(--control-size-sm);
     flex-shrink: 0;
   }
 
@@ -765,13 +805,13 @@
   }
 
   /* Theme-specific customizations */
-  .theme-retro .player-controls {
+  :global(.theme-retro) .player-controls {
     box-shadow:
       0 0 20px rgba(255, 198, 109, 0.2),
       inset 0 1px 0 rgba(255, 255, 255, 0.1);
   }
 
-  .theme-retro .play-pause-btn {
+  :global(.theme-retro) .play-pause-btn {
     background: linear-gradient(135deg, var(--bg-color), var(--panel-bg));
     border: 2px solid var(--accent-color);
     box-shadow:
@@ -779,74 +819,74 @@
       0 4px 20px rgba(0, 0, 0, 0.3);
   }
 
-  .theme-retro .play-pause-btn .button-glow {
+  :global(.theme-retro) .play-pause-btn .button-glow {
     background: radial-gradient(circle, var(--accent-color) 0%, transparent 70%);
   }
 
-  .theme-retro .play-pause-btn:hover {
+  :global(.theme-retro) .play-pause-btn:hover {
     box-shadow:
       0 0 40px rgba(255, 198, 109, 0.6),
       0 6px 25px rgba(0, 0, 0, 0.4);
     transform: scale(1.05);
   }
 
-  .theme-retro .control-btn.active {
+  :global(.theme-retro) .control-btn.active {
     background: linear-gradient(135deg, var(--accent-color), #e8b05a);
     box-shadow: 0 0 15px rgba(255, 198, 109, 0.5);
   }
 
-  .theme-retro .progress-fill,
-  .theme-retro .volume-fill {
+  :global(.theme-retro) .progress-fill,
+  :global(.theme-retro) .volume-fill {
     background: linear-gradient(90deg, var(--accent-color), #ffdd99);
   }
 
-  .theme-retro .progress-handle,
-  .theme-retro .volume-handle {
+  :global(.theme-retro) .progress-handle,
+  :global(.theme-retro) .volume-handle {
     background: var(--accent-color);
     box-shadow: 0 0 10px rgba(255, 198, 109, 0.8);
   }
 
-  .theme-classic .player-controls {
+  :global(.theme-classic) .player-controls {
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
   }
 
-  .theme-classic .play-pause-btn {
+  :global(.theme-classic) .play-pause-btn {
     background: var(--panel-bg);
     border: 2px solid var(--border-color);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   }
 
-  .theme-classic .play-pause-btn:hover {
+  :global(.theme-classic) .play-pause-btn:hover {
     background: var(--bg-color);
     border-color: var(--accent-color);
     transform: scale(1.05);
     box-shadow: 0 4px 16px rgba(0, 102, 204, 0.2);
   }
 
-  .theme-classic .play-pause-btn .button-glow {
+  :global(.theme-classic) .play-pause-btn .button-glow {
     background: radial-gradient(circle, var(--accent-color) 0%, transparent 70%);
   }
 
-  .theme-classic .control-btn {
+  :global(.theme-classic) .control-btn {
     border-width: 2px;
   }
 
-  .theme-classic .control-btn.active {
+  :global(.theme-classic) .control-btn.active {
     background: var(--accent-color);
     border-color: var(--accent-color);
   }
 
-  .theme-classic .progress-bar,
-  .theme-classic .volume-bar {
+  :global(.theme-classic) .progress-bar,
+  :global(.theme-classic) .volume-bar {
     border-width: 2px;
   }
 
-  .theme-zen .player-controls {
+  :global(.theme-zen) .player-controls {
     box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
     border-color: var(--border-color);
   }
 
-  .theme-zen .play-pause-btn {
+  :global(.theme-zen) .play-pause-btn {
     background: var(--panel-bg);
     border: none;
     box-shadow:
@@ -854,41 +894,41 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.05);
   }
 
-  .theme-zen .play-pause-btn:hover {
+  :global(.theme-zen) .play-pause-btn:hover {
     box-shadow:
       0 12px 40px rgba(76, 175, 80, 0.25),
       inset 0 1px 0 rgba(255, 255, 255, 0.1);
     transform: scale(1.03);
   }
 
-  .theme-zen .play-pause-btn .button-glow {
+  :global(.theme-zen) .play-pause-btn .button-glow {
     background: radial-gradient(circle, var(--accent-color) 0%, transparent 70%);
   }
 
-  .theme-zen .control-btn {
+  :global(.theme-zen) .control-btn {
     background: transparent;
     border: 1px solid var(--border-color);
   }
 
-  .theme-zen .control-btn:hover {
+  :global(.theme-zen) .control-btn:hover {
     background: rgba(255, 255, 255, 0.05);
     border-color: var(--accent-color);
   }
 
-  .theme-zen .control-btn.active {
+  :global(.theme-zen) .control-btn.active {
     background: var(--accent-color);
     border-color: var(--accent-color);
     box-shadow: 0 0 20px rgba(76, 175, 80, 0.3);
   }
 
-  .theme-zen .progress-bar,
-  .theme-zen .volume-bar {
+  :global(.theme-zen) .progress-bar,
+  :global(.theme-zen) .volume-bar {
     background: rgba(255, 255, 255, 0.05);
     border-color: var(--border-color);
   }
 
-  .theme-zen .progress-bar:hover,
-  .theme-zen .volume-bar:hover {
+  :global(.theme-zen) .progress-bar:hover,
+  :global(.theme-zen) .volume-bar:hover {
     background: rgba(255, 255, 255, 0.1);
   }
 

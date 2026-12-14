@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +30,8 @@ pub struct Song {
     pub duration: Option<u64>,
     pub source: TrackSource,
     pub downloaded_at: Option<String>,
+    #[serde(default)]
+    pub artwork: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,6 +41,7 @@ pub struct PlaybackState {
     pub position: u64,
     pub duration: u64,
     pub volume: f32,
+    pub current_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,12 +63,4 @@ pub enum DownloadStatus {
     Complete,
     Failed,
     Cancelled,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchOptions {
-    pub query: String,
-    pub source: Option<TrackSource>,
-    pub limit: Option<usize>,
 }

@@ -7,12 +7,16 @@
     playbackEngine,
     searchSources,
     audioQuality,
+    densityPreset,
+    uiScale,
     saveSettings,
     type Theme
   } from '../stores/playerStore';
   import { onMount } from 'svelte';
+  import { get } from 'svelte/store';
   import { fade, fly, scale } from 'svelte/transition';
   import { loadTheme } from '../lib/theme';
+  import { applyAppearance, type DensityPreset } from '../lib/appearance';
 
   let currentTab: 'general' | 'playback' | 'appearance' | 'sources' = 'general';
 
@@ -23,6 +27,8 @@
   let localSearchSources = { youtube: true, soundcloud: true, local: true };
   let localAudioQuality: 'low' | 'normal' | 'high' | 'lossless' = 'high';
   let localTheme: Theme = 'zen';
+  let localDensity: DensityPreset = 'comfortable';
+  let localUiScale = 100;
 
   onMount(() => {
     // Initialize local state from stores
@@ -32,6 +38,8 @@
     searchSources.subscribe(v => localSearchSources = { ...v })();
     audioQuality.subscribe(v => localAudioQuality = v)();
     currentTheme.subscribe(v => localTheme = v)();
+    densityPreset.subscribe(v => localDensity = v)();
+    uiScale.subscribe(v => localUiScale = v)();
   });
 
   const themes: { id: Theme; label: string; colors: string[] }[] = [
@@ -75,7 +83,9 @@
       downloadLocation: localDownloadLocation,
       playbackEngine: localPlaybackEngine,
       searchSources: localSearchSources,
-      audioQuality: localAudioQuality
+      audioQuality: localAudioQuality,
+      densityPreset: localDensity,
+      uiScale: localUiScale
     });
     // Persist + load the theme stylesheet (shared util) and sync the store
     loadTheme(localTheme);
@@ -90,9 +100,13 @@
     localSearchSources = { youtube: true, soundcloud: true, local: true };
     localAudioQuality = 'high';
     localTheme = 'zen';
+    localDensity = 'comfortable';
+    localUiScale = 100;
+    applyAppearance(localDensity, localUiScale);
   }
 
   function closeModal() {
+    applyAppearance(get(densityPreset), get(uiScale));
     isSettingsOpen.set(false);
   }
 </script>
@@ -104,11 +118,11 @@
   transition:fade={{ duration: 200 }}
 >
   <div
-    class="w-full max-w-2xl max-h-[80vh] overflow-hidden bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl shadow-2xl flex flex-col text-[var(--text-primary)]"
+    class="w-full max-w-2xl max-h-[80vh] overflow-hidden bg-[var(--panel-bg)] border border-[var(--border-color,#1e293b)] rounded-2xl shadow-2xl flex flex-col text-[var(--text-color)]"
     transition:fly={{ y: 20, duration: 300 }}
   >
     <!-- Header -->
-    <div class="flex items-center justify-between p-6 border-b border-[var(--border-color)]">
+    <div class="flex items-center justify-between p-6 border-b border-[var(--border-color,#1e293b)]">
       <div class="flex items-center gap-3">
         <div class="p-2 rounded-lg bg-[var(--accent-faint)] text-[var(--accent)]">
           <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -118,7 +132,7 @@
         </div>
         <h2 class="text-xl font-bold">Settings</h2>
       </div>
-      <button on:click={closeModal} class="p-2 hover:bg-[var(--bg-primary)] rounded-full transition-colors">
+      <button on:click={closeModal} class="p-2 hover:bg-[var(--bg-color)] rounded-full transition-colors">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M18 6L6 18M6 6l12 12" />
         </svg>
@@ -128,35 +142,35 @@
     <!-- Body -->
     <div class="flex-1 flex overflow-hidden">
       <!-- Tabs -->
-      <div class="w-48 border-r border-[var(--border-color)] bg-[var(--bg-primary)] p-4 flex flex-col gap-2">
+      <div class="w-48 border-r border-[var(--border-color,#1e293b)] bg-[var(--bg-color)] p-4 flex flex-col gap-2">
         <button
           on:click={() => currentTab = 'general'}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'general' ? 'bg-[var(--accent)] text-[var(--bg-primary)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
+          class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'general' ? 'bg-[var(--accent-color)] text-[var(--bg-color)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
         >
           General
         </button>
         <button
           on:click={() => currentTab = 'playback'}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'playback' ? 'bg-[var(--accent)] text-[var(--bg-primary)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
+          class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'playback' ? 'bg-[var(--accent-color)] text-[var(--bg-color)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
         >
           Playback
         </button>
         <button
           on:click={() => currentTab = 'appearance'}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'appearance' ? 'bg-[var(--accent)] text-[var(--bg-primary)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
+          class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'appearance' ? 'bg-[var(--accent-color)] text-[var(--bg-color)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
         >
           Appearance
         </button>
         <button
           on:click={() => currentTab = 'sources'}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'sources' ? 'bg-[var(--accent)] text-[var(--bg-primary)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
+          class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'sources' ? 'bg-[var(--accent-color)] text-[var(--bg-color)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
         >
           Sources
         </button>
       </div>
 
       <!-- Tab Content -->
-      <div class="flex-1 p-6 overflow-y-auto bg-[var(--bg-secondary)]">
+      <div class="flex-1 p-6 overflow-y-auto bg-[var(--panel-bg)]">
         {#if currentTab === 'general'}
           <div class="space-y-6" in:fade>
             <div>
@@ -165,11 +179,11 @@
                 <input
                   type="text"
                   bind:value={localMusicFolder}
-                  class="flex-1 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-lg px-4 py-2 text-sm focus:border-[var(--accent)] outline-none"
+                  class="flex-1 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-lg px-4 py-2 text-sm focus:border-[var(--accent-color)] outline-none"
                 />
                 <button
                   on:click={() => browseFolder('music')}
-                  class="px-4 py-2 bg-[var(--panel-bg)] border border-[var(--border-color)] rounded-lg text-sm hover:border-[var(--accent)] transition-all font-medium"
+                  class="px-4 py-2 bg-[var(--panel-bg)] border border-[var(--border-color,#1e293b)] rounded-lg text-sm hover:border-[var(--accent-color)] transition-all font-medium"
                 >
                   Browse
                 </button>
@@ -183,11 +197,11 @@
                 <input
                   type="text"
                   bind:value={localDownloadLocation}
-                  class="flex-1 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-lg px-4 py-2 text-sm focus:border-[var(--accent)] outline-none"
+                  class="flex-1 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-lg px-4 py-2 text-sm focus:border-[var(--accent-color)] outline-none"
                 />
                 <button
                   on:click={() => browseFolder('download')}
-                  class="px-4 py-2 bg-[var(--panel-bg)] border border-[var(--border-color)] rounded-lg text-sm hover:border-[var(--accent)] transition-all font-medium"
+                  class="px-4 py-2 bg-[var(--panel-bg)] border border-[var(--border-color,#1e293b)] rounded-lg text-sm hover:border-[var(--accent-color)] transition-all font-medium"
                 >
                   Browse
                 </button>
@@ -201,14 +215,14 @@
             <div>
               <label class="block text-sm font-semibold mb-3 opacity-80">Playback Engine</label>
               <div class="flex gap-4">
-                <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-xl cursor-pointer hover:border-[var(--accent)] transition-all">
+                <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
                   <input type="radio" bind:group={localPlaybackEngine} value="rodio" class="accent-[var(--accent)] w-4 h-4" />
                   <div>
                     <span class="block text-sm font-bold">Rodio (Recommended)</span>
                     <span class="block text-[10px] opacity-60">Stable, cross-platform audio engine.</span>
                   </div>
                 </label>
-                <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-xl cursor-pointer hover:border-[var(--accent)] transition-all">
+                <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
                   <input type="radio" bind:group={localPlaybackEngine} value="cpal" class="accent-[var(--accent)] w-4 h-4" />
                   <div>
                     <span class="block text-sm font-bold">CPAL (Experimental)</span>
@@ -222,7 +236,7 @@
               <label class="block text-sm font-semibold mb-3 opacity-80">Audio Quality</label>
               <select
                 bind:value={localAudioQuality}
-                class="w-full bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-lg px-4 py-3 text-sm focus:border-[var(--accent)] outline-none appearance-none"
+                class="w-full bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-lg px-4 py-3 text-sm focus:border-[var(--accent-color)] outline-none appearance-none"
               >
                 <option value="low">Low (64kbps - Data Saver)</option>
                 <option value="normal">Normal (128kbps)</option>
@@ -239,7 +253,7 @@
               {#each themes as theme}
                 <button
                   on:click={() => localTheme = theme.id}
-                  class="group relative flex flex-col gap-2 p-2 rounded-xl border-2 transition-all {localTheme === theme.id ? 'border-[var(--accent)] bg-[var(--accent-faint)]' : 'border-transparent hover:bg-[var(--bg-primary)]'}"
+                  class="group relative flex flex-col gap-2 p-2 rounded-xl border-2 transition-all {localTheme === theme.id ? 'border-[var(--accent-color)] bg-[var(--accent-faint)]' : 'border-transparent hover:bg-[var(--bg-color)]'}"
                 >
                   <div
                     class="w-full aspect-video rounded-lg shadow-inner flex flex-col overflow-hidden"
@@ -257,7 +271,7 @@
                   </div>
                   <span class="text-xs font-medium text-center">{theme.label}</span>
                   {#if localTheme === theme.id}
-                    <div class="absolute top-1 right-1 bg-[var(--accent)] text-[var(--bg-primary)] rounded-full p-0.5 shadow-sm" in:scale>
+                    <div class="absolute top-1 right-1 bg-[var(--accent-color)] text-[var(--bg-color)] rounded-full p-0.5 shadow-sm" in:scale>
                       <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
                         <path d="M20 6L9 17l-5-5" />
                       </svg>
@@ -266,13 +280,49 @@
                 </button>
               {/each}
             </div>
+
+            <div>
+              <label class="block text-sm font-semibold mb-3 opacity-80">Density</label>
+              <div class="flex flex-col gap-3">
+                <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
+                  <input type="radio" bind:group={localDensity} value="compact" on:change={() => applyAppearance(localDensity, localUiScale)} class="accent-[var(--accent)] w-4 h-4" />
+                  <div>
+                    <span class="block text-sm font-bold">Compact</span>
+                    <span class="block text-[10px] opacity-60">More songs on screen (original sizing)</span>
+                  </div>
+                </label>
+                <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
+                  <input type="radio" bind:group={localDensity} value="comfortable" on:change={() => applyAppearance(localDensity, localUiScale)} class="accent-[var(--accent)] w-4 h-4" />
+                  <div>
+                    <span class="block text-sm font-bold">Comfortable</span>
+                    <span class="block text-[10px] opacity-60">Roomier rows and controls (default)</span>
+                  </div>
+                </label>
+                <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
+                  <input type="radio" bind:group={localDensity} value="spacious" on:change={() => applyAppearance(localDensity, localUiScale)} class="accent-[var(--accent)] w-4 h-4" />
+                  <div>
+                    <span class="block text-sm font-bold">Spacious</span>
+                    <span class="block text-[10px] opacity-60">Largest targets, fewer per screen</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-sm font-semibold mb-3 opacity-80">UI Scale</label>
+              <div class="flex items-center gap-3">
+                <input type="range" min="90" max="125" step="5" bind:value={localUiScale} on:input={() => applyAppearance(localDensity, localUiScale)} class="flex-1 accent-[var(--accent)]" />
+                <span class="text-sm font-medium w-12 text-right">{localUiScale}%</span>
+              </div>
+              <p class="mt-1 text-[10px] opacity-50">100% is the default size. Applies immediately.</p>
+            </div>
           </div>
 
         {:else if currentTab === 'sources'}
           <div class="space-y-4" in:fade>
             <label class="block text-sm font-semibold opacity-80">Search Sources</label>
             <div class="space-y-2">
-              <label class="flex items-center justify-between p-4 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
+              <label class="flex items-center justify-between p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
                 <div class="flex items-center gap-3">
                   <div class="w-8 h-8 bg-red-500/10 text-red-500 rounded flex items-center justify-center">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M19.615 3.184c-3.604-.246-11.631-.245-15.23 0-3.897.266-4.356 2.62-4.385 8.816.029 6.185.484 8.549 4.385 8.816 3.6.245 11.626.246 15.23 0 3.897-.266 4.356-2.62 4.385-8.816-.029-6.185-.484-8.549-4.385-8.816zm-10.615 12.816v-8l8 3.993-8 4.007z"/></svg>
@@ -282,7 +332,7 @@
                 <input type="checkbox" bind:checked={localSearchSources.youtube} class="w-5 h-5 accent-[var(--accent)]" />
               </label>
 
-              <label class="flex items-center justify-between p-4 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
+              <label class="flex items-center justify-between p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
                 <div class="flex items-center gap-3">
                   <div class="w-8 h-8 bg-orange-500/10 text-orange-500 rounded flex items-center justify-center">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.174 14.12c-.113.385-.436.634-.823.634-.112 0-.226-.022-.338-.07-.384-.165-.568-.61-.403-.994.484-1.127.42-2.316-.182-3.32-.47-.783-1.3-1.254-2.22-1.254-1.393 0-2.527 1.134-2.527 2.527 0 .424-.344.768-.768.768-.424 0-.768-.344-.768-.768 0-2.24 1.822-4.062 4.062-4.062 1.483 0 2.822.766 3.58 2.046.88 1.482.973 3.23.25 4.913z"/></svg>
@@ -292,7 +342,7 @@
                 <input type="checkbox" bind:checked={localSearchSources.soundcloud} class="w-5 h-5 accent-[var(--accent)]" />
               </label>
 
-              <label class="flex items-center justify-between p-4 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
+              <label class="flex items-center justify-between p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
                 <div class="flex items-center gap-3">
                   <div class="w-8 h-8 bg-[var(--accent-faint)] text-[var(--accent)] rounded flex items-center justify-center">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -311,7 +361,7 @@
     </div>
 
     <!-- Footer -->
-    <div class="p-6 border-t border-[var(--border-color)] bg-[var(--bg-primary)] flex items-center justify-between">
+    <div class="p-6 border-t border-[var(--border-color,#1e293b)] bg-[var(--bg-color)] flex items-center justify-between">
       <button
         on:click={handleReset}
         class="text-sm text-red-500 hover:text-red-400 font-medium transition-colors"
@@ -321,13 +371,13 @@
       <div class="flex gap-3">
         <button
           on:click={closeModal}
-          class="px-6 py-2 rounded-lg border border-[var(--border-color)] hover:bg-[var(--bg-secondary)] transition-all text-sm font-medium"
+          class="px-6 py-2 rounded-lg border border-[var(--border-color,#1e293b)] hover:bg-[var(--panel-bg)] transition-all text-sm font-medium"
         >
           Cancel
         </button>
         <button
           on:click={handleSave}
-          class="px-8 py-2 rounded-lg bg-[var(--accent)] text-[var(--bg-primary)] hover:brightness-110 active:scale-95 transition-all text-sm font-bold shadow-lg"
+          class="px-8 py-2 rounded-lg bg-[var(--accent-color)] text-[var(--bg-color)] hover:brightness-110 active:scale-95 transition-all text-sm font-bold shadow-lg"
         >
           Save Changes
         </button>
@@ -339,7 +389,7 @@
 
 <style>
   input[type='checkbox']:checked {
-    background-color: var(--accent);
+    background-color: var(--accent-color);
   }
 
   select {

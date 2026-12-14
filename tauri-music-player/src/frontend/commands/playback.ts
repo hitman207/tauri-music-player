@@ -1,17 +1,37 @@
 import { invoke } from '@tauri-apps/api/core';
 
+export interface PlaybackState {
+  playing: boolean;
+  position: number;
+  duration: number;
+  volume: number;
+  currentPath: string | null;
+}
+
 export async function playTrack(filePath: string): Promise<void> {
-  return await invoke('play_track', { filePath });
+  return invoke('play', { filePath });
 }
 
 export async function pauseTrack(): Promise<void> {
-  return await invoke('pause_track');
+  return invoke('pause');
+}
+
+export async function resumeTrack(): Promise<void> {
+  return invoke('resume');
 }
 
 export async function stopTrack(): Promise<void> {
-  return await invoke('stop_track');
+  return invoke('stop');
 }
 
-export async function setVolume(volume: number): Promise<void> {
-  return await invoke('set_volume', { volume });
+export async function setVolume(volume01: number): Promise<void> {
+  return invoke('set_volume', { volume: volume01 });
+}
+
+export async function seekTo(positionMs: number): Promise<void> {
+  return invoke('seek', { position: positionMs });
+}
+
+export async function getPlaybackState(): Promise<PlaybackState> {
+  return invoke<PlaybackState>('get_state');
 }

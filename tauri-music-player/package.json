@@ -10,15 +10,20 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "svelte": "^4.2.19",
-    "@tauri-apps/api": "^2.0.0-beta.10"
+    "@tauri-apps/api": "^2.0.0-beta.10",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "svelte": "^4.2.19"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "@sveltejs/vite-plugin-svelte": "^3.0.0",
     "@tauri-apps/cli": "^2.0.0-beta.10",
-    "tailwindcss": "^3.4.4",
     "autoprefixer": "^10.4.19",
     "postcss": "^8.4.39",
-    "vite": "^6.0.0-beta.22"
+    "tailwindcss": "^3.4.4",
+    "vite": "^5.2.10"
+  },
+  "allowScripts": {
+    "esbuild@0.21.5": true
   }
 }

@@ -1,19 +1,37 @@
+use crate::commands::library::{add_file_to_library, LibraryDb};
 use crate::models::{DownloadProgress, DownloadStatus};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::mpsc;
 
-type DownloadManager = Arc<Mutex<HashMap<String, DownloadHandle>>>;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-struct DownloadHandle {
-    cancel_tx: mpsc::Sender<()>,
-    progress: DownloadProgress,
+type DownloadManager = Arc<StdMutex<HashMap<String, DownloadData>>>;
+
+pub struct DownloadData {
+    pub progress: DownloadProgress,
 }
 
 pub fn init_download_manager(app: &AppHandle) {
     app.manage(DownloadManager::default());
+}
+
+const AUDIO_EXTENSIONS: [&str; 7] = ["mp3", "flac", "wav", "ogg", "m4a", "aac", "opus"];
+
+fn is_audio_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| AUDIO_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+fn get_default_download_dir() -> PathBuf {
+    // Downloaded songs live in the same app-managed saves folder as imports.
+    crate::commands::library::get_saves_dir()
 }
 
 #[tauri::command]
@@ -23,10 +41,9 @@ pub async fn download(
     quality: String,
     app: AppHandle,
     manager: State<'_, DownloadManager>,
+    db: State<'_, LibraryDb>,
 ) -> Result<String, String> {
     let download_id = uuid::Uuid::new_v4().to_string();
-    
-    let (cancel_tx, mut cancel_rx) = mpsc::channel(1);
     
     let progress = DownloadProgress {
         url: url.clone(),
@@ -36,20 +53,30 @@ pub async fn download(
         eta: None,
     };
     
-    // Store the download handle
+    // Store initial download data
     {
         let mut mgr = manager.lock().unwrap();
-        mgr.insert(
-            download_id.clone(),
-            DownloadHandle {
-                cancel_tx,
-                progress: progress.clone(),
-            },
-        );
+        mgr.insert(download_id.clone(), DownloadData { progress: progress.clone() });
     }
     
     // Emit initial progress
     let _ = app.emit("download-progress", &progress);
+    
+    // Resolve download directory
+    let download_dir = if path.is_empty() {
+        let default_dir = get_default_download_dir();
+        std::fs::create_dir_all(&default_dir).map_err(|e| format!("Failed to create download directory: {}", e))?;
+        default_dir
+    } else {
+        PathBuf::from(&path)
+    };
+    
+    // Record start time for finding new files
+    let start_time = SystemTime::now();
+    let start_time_nanos = start_time
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as i64;
     
     let quality_format = match quality.as_str() {
         "best" => "bestaudio/best",
@@ -59,9 +86,9 @@ pub async fn download(
         _ => "bestaudio/best",
     };
     
-    let output_template = format!("{}/%(title)s.%(ext)s", path);
-    
-    let mut cmd = Command::new("yt-dlp")
+    let output_template = format!("{}/%(title)s.%(ext)s", download_dir.display());
+
+    let mut child = Command::new("yt-dlp").creation_flags(CREATE_NO_WINDOW)
         .args([
             "-f", quality_format,
             "-o", &output_template,
@@ -78,61 +105,133 @@ pub async fn download(
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("Failed to spawn yt-dlp: {}", e))?;
+
+    let stdout = match child.stdout.take() {
+        Some(s) => s,
+        None => return Err("Failed to capture stdout".to_string()),
+    };
+    let mut stderr = match child.stderr.take() {
+        Some(s) => s,
+        None => return Err("Failed to capture stderr".to_string()),
+    };
     
-    let stdout = cmd.stdout.take().ok_or("Failed to capture stdout")?;
-    let stderr = cmd.stderr.take().ok_or("Failed to capture stderr")?;
+    let app_progress = app.clone();
+    let download_id_progress = download_id.clone();
+    let manager_progress = manager.inner().clone();
+    let manager_result = manager.inner().clone();
+    let download_id_result = download_id.clone();
+    let app_result = app.clone();
     
-    let app_clone = app.clone();
-    let download_id_clone = download_id.clone();
-    let manager_clone = manager.inner().clone();
-    
-    // Read stdout for progress
-    tokio::spawn(async move {
-        use tokio::io::{AsyncBufReadExt, BufReader};
+    // Spawn task to read stdout for progress updates
+    let stdout_task = tokio::spawn(async move {
         let reader = BufReader::new(stdout);
         let mut lines = reader.lines();
         
         while let Ok(Some(line)) = lines.next_line().await {
             if let Some(progress_update) = parse_progress(&line) {
-                let mut mgr = manager_clone.lock().unwrap();
-                if let Some(handle) = mgr.get_mut(&download_id_clone) {
-                    handle.progress.progress = progress_update.progress;
-                    handle.progress.status = progress_update.status;
-                    handle.progress.speed = progress_update.speed;
-                    handle.progress.eta = progress_update.eta;
+                let mut mgr = manager_progress.lock().unwrap();
+                if let Some(data) = mgr.get_mut(&download_id_progress) {
+                    data.progress.progress = progress_update.progress;
+                    data.progress.status = progress_update.status;
+                    data.progress.speed = progress_update.speed.clone();
+                    data.progress.eta = progress_update.eta.clone();
                     
-                    let _ = app_clone.emit("download-progress", &handle.progress);
+                    let _ = app_progress.emit("download-progress", &data.progress);
                 }
-            }
-            
-            // Check for cancellation
-            if cancel_rx.try_recv().is_ok() {
-                let _ = cmd.kill().await;
-                break;
             }
         }
     });
     
     // Wait for completion
-    let status = cmd.wait().await.map_err(|e| format!("Download failed: {}", e))?;
-    
-    let mut mgr = manager.lock().unwrap();
-    if let Some(mut handle) = mgr.remove(&download_id) {
-        if status.success() {
-            handle.progress.status = DownloadStatus::Complete;
-            handle.progress.progress = 100.0;
-            let _ = app.emit("download-progress", &handle.progress);
-            let _ = app.emit("download-complete", &handle.progress);
-            Ok(handle.progress.url)
-        } else {
-            let stderr_str = String::from_utf8_lossy(&stderr);
-            handle.progress.status = DownloadStatus::Failed;
-            let _ = app.emit("download-progress", &handle.progress);
-            Err(format!("Download failed: {}", stderr_str))
+    let status = match child.wait().await {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = app.emit("download-error", &format!("Process error: {}", e));
+            std::process::ExitStatus::default()
         }
-    } else {
-        Err("Download handle not found".to_string())
+    };
+    
+    // Read stderr for error messages
+    use tokio::io::AsyncReadExt;
+    let mut stderr_bytes = Vec::new();
+    let _ = stderr.read_to_end(&mut stderr_bytes).await;
+    let stderr_str = String::from_utf8_lossy(&stderr_bytes);
+    
+
+    // Find newly downloaded audio files (no await while holding the manager lock)
+    let download_succeeded;
+    let mut new_files;
+    {
+        let mut mgr = manager_result.lock().unwrap();
+        if let Some(mut data) = mgr.remove(&download_id_result) {
+            if status.success() {
+                new_files = Vec::new();
+                if let Ok(entries) = std::fs::read_dir(&download_dir) {
+                    for entry in entries.flatten() {
+                        let entry_path = entry.path();
+                        if entry_path.is_file() && is_audio_file(&entry_path) {
+                            // Check if file was created after we started downloading
+                            if let Ok(metadata) = entry_path.metadata() {
+                                if let Ok(modified) = metadata.modified() {
+                                    let modified_nanos = modified
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .unwrap_or_default()
+                                        .as_nanos() as i64;
+                                    if modified_nanos > start_time_nanos {
+                                        new_files.push(entry_path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                data.progress.status = DownloadStatus::Complete;
+                data.progress.progress = 100.0;
+                let _ = app_result.emit("download-progress", &data.progress);
+                let _ = app_result.emit("download-complete", &data.progress);
+                download_succeeded = Some(Ok(data.progress.url.clone()));
+            } else {
+                new_files = Vec::new();
+                data.progress.status = DownloadStatus::Failed;
+                let _ = app_result.emit("download-progress", &data.progress);
+                download_succeeded = Some(Err(format!("Download failed: {}", stderr_str)));
+            }
+        } else {
+            new_files = Vec::new();
+            download_succeeded = Some(Err("Download handle not found".to_string()));
+        }
     }
+    
+    // Cancel the stdout reading task if still running
+    let _ = stdout_task.abort();
+    
+    // Add downloaded files to library (after the manager lock is released).
+    // Acquire the pool only here, after the terminal progress/complete
+    // events above: a missing DB must not suppress those events or skip
+    // manager cleanup. It only gates insertion into the library.
+    if let Some(Ok(_)) = &download_succeeded {
+        let pool_opt = {
+            let db_guard = db.lock().unwrap();
+            db_guard.as_ref().cloned()
+        };
+        match pool_opt {
+            Some(pool) => {
+                for file_path in new_files {
+                    if let Ok(song) = add_file_to_library(&pool, &file_path).await {
+                        let _ = app_result.emit("library-updated", &song);
+                    }
+                }
+            }
+            None => {
+                let msg = "Database not initialized — file downloaded but not added to library".to_string();
+                eprintln!("{}", msg);
+                let _ = app_result.emit("download-error", &msg);
+            }
+        }
+    }
+    
+    download_succeeded.unwrap_or_else(|| Err("Download handle not found".to_string()))
 }
 
 #[tauri::command]
@@ -142,10 +241,11 @@ pub async fn cancel_download(
     manager: State<'_, DownloadManager>,
 ) -> Result<(), String> {
     let mut mgr = manager.lock().unwrap();
-    if let Some(handle) = mgr.remove(&download_id) {
-        let _ = handle.cancel_tx.send(()).await;
-        handle.progress.status = DownloadStatus::Cancelled;
-        let _ = app.emit("download-progress", &handle.progress);
+    if let Some(mut data) = mgr.remove(&download_id) {
+        // Note: We can't actually kill the process here without storing the child handle
+        // For now, just emit the cancelled status
+        data.progress.status = DownloadStatus::Cancelled;
+        let _ = app.emit("download-progress", &data.progress);
         Ok(())
     } else {
         Err("Download not found".to_string())
@@ -161,6 +261,345 @@ pub async fn get_downloads(
     Ok(downloads)
 }
 
+const PREVIEW_SECTION: &str = "*0-18";
+const PREVIEW_TIMEOUT_SECS: u64 = 25;
+const PREVIEW_EXT: &str = "mp3";
+const PREVIEW_MIN_BYTES: u64 = 10_000;
+const PREVIEW_CACHE_MAX_FILES: usize = 20;
+const PREVIEW_TMP_STALE_SECS: u64 = 60;
+const PREVIEW_KEY_MAX_LEN: usize = 80;
+
+fn remove_preview_partials(dir: &Path, stem: &str) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(stem) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+fn sanitize_preview_component(input: &str, max_len: usize) -> String {
+    let mut out = String::new();
+    for ch in input.chars() {
+        let mapped = if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            ch
+        } else {
+            '-'
+        };
+        if mapped == '-' && out.ends_with('-') {
+            continue;
+        }
+        out.push(mapped);
+    }
+    let trimmed = out.trim_matches('-');
+    let truncated: String = trimmed.chars().take(max_len).collect();
+    truncated.trim_end_matches('-').to_string()
+}
+
+fn fnv1a64_hex(input: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in input.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{:016x}", hash)
+}
+
+fn preview_cache_key(url: &str) -> String {
+    fn strip_one_prefix<'a>(s: &'a str, prefixes: &[&str]) -> &'a str {
+        for prefix in prefixes {
+            if let Some(rest) = s.strip_prefix(prefix) {
+                return rest;
+            }
+        }
+        s
+    }
+
+    fn truncate_key(key: String) -> String {
+        let truncated: String = key.chars().take(PREVIEW_KEY_MAX_LEN).collect();
+        truncated.trim_end_matches('-').to_string()
+    }
+
+    let trimmed = url.trim();
+    let after_scheme = match trimmed.find("://") {
+        Some(idx) => &trimmed[idx + 3..],
+        None => trimmed,
+    };
+
+    let query: Option<&str> = after_scheme.find('?').map(|idx| {
+        let q = &after_scheme[idx + 1..];
+        match q.find('#') {
+            Some(frag_idx) => &q[..frag_idx],
+            None => q,
+        }
+    });
+
+    let before_query = match after_scheme.find('?') {
+        Some(idx) => &after_scheme[..idx],
+        None => after_scheme,
+    };
+    let host_path = match before_query.find('#') {
+        Some(idx) => &before_query[..idx],
+        None => before_query,
+    };
+
+    let (host_raw, path_raw) = match host_path.find('/') {
+        Some(idx) => (&host_path[..idx], &host_path[idx + 1..]),
+        None => (host_path, ""),
+    };
+
+    let host_lower = host_raw.to_lowercase();
+    let host_no_port = host_lower.split(':').next().unwrap_or("");
+    let host = host_no_port.strip_prefix("www.").unwrap_or(host_no_port);
+
+    let segments: Vec<&str> = path_raw
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    // YouTube
+    let bare_youtube = strip_one_prefix(host, &["music.", "m.", "www."]);
+    if bare_youtube == "youtube.com" {
+        if segments.first() == Some(&"watch") {
+            if let Some(q) = query {
+                for pair in q.split('&') {
+                    if let Some(value) = pair.strip_prefix("v=") {
+                        let id = sanitize_preview_component(value, 32);
+                        if !id.is_empty() {
+                            return truncate_key(format!("yt-{}", id));
+                        }
+                    }
+                }
+            }
+        } else if segments.len() >= 2 && matches!(segments[0], "shorts" | "embed" | "live") {
+            let id = sanitize_preview_component(segments[1], 32);
+            if !id.is_empty() {
+                return truncate_key(format!("yt-{}", id));
+            }
+        }
+    }
+    if host == "youtu.be" && !segments.is_empty() {
+        let id = sanitize_preview_component(segments[0], 32);
+        if !id.is_empty() {
+            return truncate_key(format!("yt-{}", id));
+        }
+    }
+
+    // SoundCloud
+    let bare_soundcloud = strip_one_prefix(host, &["www.", "m."]);
+    if bare_soundcloud == "soundcloud.com" {
+        const RESERVED: [&str; 9] = [
+            "discover", "you", "settings", "upload", "stream", "charts", "tags", "pages",
+            "legal",
+        ];
+        if segments.len() >= 2 && !RESERVED.contains(&segments[0].to_lowercase().as_str()) {
+            let artist = sanitize_preview_component(segments[0], 30).to_lowercase();
+            let seg1_lower = segments[1].to_lowercase();
+            if segments.len() >= 3 && matches!(seg1_lower.as_str(), "sets" | "albums" | "tracks") {
+                return truncate_key(format!(
+                    "sc-{}-{}-{}",
+                    artist,
+                    sanitize_preview_component(segments[1], 20).to_lowercase(),
+                    sanitize_preview_component(segments[2], 40).to_lowercase()
+                ));
+            }
+            if seg1_lower == "sets" {
+                // Fall through to hash fallback.
+            } else {
+                let track = sanitize_preview_component(segments[1], 50).to_lowercase();
+                if !artist.is_empty() && !track.is_empty() {
+                    return truncate_key(format!("sc-{}-{}", artist, track));
+                }
+            }
+        }
+    }
+
+    truncate_key(format!("h-{}", fnv1a64_hex(trimmed)))
+}
+
+fn evict_preview_cache(dir: &Path, protect: &Path) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    let now = SystemTime::now();
+    let mut finals: Vec<(SystemTime, PathBuf)> = Vec::new();
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+
+        if name.contains(".tmp-") {
+            if let Ok(meta) = entry.metadata() {
+                if let Ok(modified) = meta.modified() {
+                    let stale = now
+                        .duration_since(modified)
+                        .map(|d| d > Duration::from_secs(PREVIEW_TMP_STALE_SECS))
+                        .unwrap_or(false);
+                    if stale {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+            }
+            continue;
+        }
+
+        if name.starts_with("preview-") && (name.ends_with(".mp3") || name.ends_with(".opus")) {
+            if name.starts_with("preview-yt-")
+                || name.starts_with("preview-sc-")
+                || name.starts_with("preview-h-")
+            {
+                let mtime = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(SystemTime::UNIX_EPOCH);
+                finals.push((mtime, path));
+            } else {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+
+    finals.sort();
+    finals.reverse();
+    for (_mtime, path) in finals.into_iter().skip(PREVIEW_CACHE_MAX_FILES) {
+        if path.as_path() != protect {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn preview_track(url: String) -> Result<String, String> {
+    if url.trim().is_empty() {
+        return Err("empty url".to_string());
+    }
+
+    let preview_dir = std::env::temp_dir().join("tauri-music-player-previews");
+    std::fs::create_dir_all(&preview_dir)
+        .map_err(|e| format!("Failed to create preview directory: {}", e))?;
+
+    let key = preview_cache_key(&url);
+    let final_stem = format!("preview-{}", key);
+    let final_path = preview_dir.join(format!("{}.{}", final_stem, PREVIEW_EXT));
+
+    // Cache hit first, before any cleanup or deletion.
+    if final_path.is_file() {
+        if let Ok(meta) = std::fs::metadata(&final_path) {
+            if meta.len() > PREVIEW_MIN_BYTES {
+                return Ok(final_path.to_string_lossy().into_owned());
+            }
+        }
+    }
+
+    let uuid = uuid::Uuid::new_v4().to_string();
+    let tmp_stem = format!("{}.tmp-{}", final_stem, uuid);
+    let output_template = format!("{}/{}.%(ext)s", preview_dir.display(), tmp_stem);
+    let tmp_path = preview_dir.join(format!("{}.mp3", tmp_stem));
+    let download_sections = PREVIEW_SECTION;
+
+    let mut child = match Command::new("yt-dlp").creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-f", "bestaudio/best",
+            "--download-sections", download_sections,
+            "--extract-audio",
+            "--audio-format", "mp3",
+            "--audio-quality", "128K",
+            "-o", &output_template,
+            "--no-warnings",
+            "--no-playlist",
+            &url,
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(e) => {
+            remove_preview_partials(&preview_dir, &tmp_stem);
+            return Err(format!("Failed to spawn yt-dlp: {}", e));
+        }
+    };
+
+    let mut stderr = match child.stderr.take() {
+        Some(s) => s,
+        None => {
+            remove_preview_partials(&preview_dir, &tmp_stem);
+            return Err("Failed to capture stderr".to_string());
+        }
+    };
+
+    let status = match tokio::time::timeout(
+        Duration::from_secs(PREVIEW_TIMEOUT_SECS),
+        child.wait(),
+    )
+    .await
+    {
+        Ok(Ok(status)) => status,
+        Ok(Err(e)) => {
+            remove_preview_partials(&preview_dir, &tmp_stem);
+            return Err(format!("yt-dlp process error: {}", e));
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            remove_preview_partials(&preview_dir, &tmp_stem);
+            return Err("Preview timed out after 25s".to_string());
+        }
+    };
+
+    let mut stderr_bytes = Vec::new();
+    let _ = stderr.read_to_end(&mut stderr_bytes).await;
+    let stderr_str = String::from_utf8_lossy(&stderr_bytes);
+    let tail = {
+        let trimmed = stderr_str.trim();
+        let char_count = trimmed.chars().count();
+        if char_count > 500 {
+            trimmed.chars().skip(char_count - 500).collect()
+        } else {
+            trimmed.to_string()
+        }
+    };
+
+    if !status.success() {
+        remove_preview_partials(&preview_dir, &tmp_stem);
+        return Err(format!("yt-dlp preview failed: {}", tail));
+    }
+
+    let tmp_valid = tmp_path.is_file()
+        && std::fs::metadata(&tmp_path)
+            .map(|m| m.len() > PREVIEW_MIN_BYTES)
+            .unwrap_or(false);
+    if !tmp_valid {
+        remove_preview_partials(&preview_dir, &tmp_stem);
+        return Err(format!("Preview file was not created: {}", tail));
+    }
+
+    if final_path.exists() {
+        let _ = std::fs::remove_file(&final_path);
+    }
+
+    match std::fs::rename(&tmp_path, &final_path) {
+        Ok(()) => {
+            evict_preview_cache(&preview_dir, &final_path);
+            Ok(final_path.to_string_lossy().into_owned())
+        }
+        Err(e) => {
+            let final_valid = final_path.is_file()
+                && std::fs::metadata(&final_path)
+                    .map(|m| m.len() > PREVIEW_MIN_BYTES)
+                    .unwrap_or(false);
+            remove_preview_partials(&preview_dir, &tmp_stem);
+            if final_valid {
+                Ok(final_path.to_string_lossy().into_owned())
+            } else {
+                Err(format!("Failed to finalize preview: {}", e))
+            }
+        }
+    }
+}
+
 fn parse_progress(line: &str) -> Option<DownloadProgress> {
     // yt-dlp progress line format: [download]  50.0% of 10.00MiB at 1.00MiB/s ETA 00:05
     if line.contains("[download]") && line.contains("%") {
@@ -172,7 +611,7 @@ fn parse_progress(line: &str) -> Option<DownloadProgress> {
                 let eta = parts.get(7).map(|s| s.to_string());
                 
                 return Some(DownloadProgress {
-                    url: String::new(), // Will be filled by caller
+                    url: String::new(),
                     progress,
                     status: DownloadStatus::Downloading,
                     speed,

@@ -1,4 +1,24 @@
-import { writable, derived } from 'svelte/store';
+import { writable, derived, get } from 'svelte/store';
+import { listen } from '@tauri-apps/api/event';
+import {
+  playTrack as playTrackCmd,
+  pauseTrack as pauseTrackCmd,
+  resumeTrack as resumeTrackCmd,
+  setVolume as setVolumeCmd,
+  seekTo as seekToCmd,
+  stopTrack as stopTrackCmd,
+  getPlaybackState,
+  type PlaybackState,
+} from '../commands/playback';
+import { previewTrack as previewTrackCmd } from '../commands/download';
+import { getSongArtwork, getLibrary, type Song } from '../commands/library';
+import {
+  isDensityPreset,
+  normalizeUiScale,
+  readDensityPreset,
+  readUiScale,
+  type DensityPreset,
+} from '../lib/appearance';
 
 export type Theme = 'retro' | 'classic' | 'zen' | 'dark' | 'light' | 'ocean' | 'neon' | 'forest' | 'gold';
 
@@ -10,9 +30,19 @@ export const currentTime = writable(0);
 export const duration = writable(0);
 export const shuffle = writable(false);
 export const repeat = writable<'off' | 'all' | 'one'>('off');
-export const showMiniPlayer = writable(false);
 export const activeTab = writable<'player' | 'library' | 'search'>('player');
 export const isSettingsOpen = writable(false);
+export const lastPlaybackError = writable<string>('');
+export const isSeeking = writable<boolean>(false);
+export const endOfTrack = writable<boolean>(false);
+export const skipRequest = writable<'next' | 'prev' | null>(null);
+
+// Whether the current track was paused via playPause (vs. never started / finished).
+let paused = false;
+let togglePending = false;
+let seekSeq = 0;
+let seekChain: Promise<void> = Promise.resolve();
+let seekPending = false;
 
 // Settings stores (persisted to localStorage)
 export const musicFolder = writable<string>(localStorage.getItem('music_folder') || '~/Music');
@@ -22,6 +52,17 @@ export const searchSources = writable<{ youtube: boolean; soundcloud: boolean; l
   JSON.parse(localStorage.getItem('search_sources') || JSON.stringify({ youtube: true, soundcloud: true, local: true }))
 );
 export const audioQuality = writable<'low' | 'normal' | 'high' | 'lossless'>((localStorage.getItem('audio_quality') as 'low' | 'normal' | 'high' | 'lossless') || 'high');
+export const densityPreset = writable<DensityPreset>(readDensityPreset());
+export const uiScale = writable<number>(readUiScale());
+
+export interface PlayableTrack {
+  id: string;
+  title: string;
+  artist: string;
+  source: string; // absolute file path
+  duration: number; // in seconds
+  artwork?: string;
+}
 
 export interface Track {
   id: string;
@@ -39,6 +80,8 @@ export function saveSettings(settings: {
   playbackEngine?: 'rodio' | 'cpal';
   searchSources?: { youtube: boolean; soundcloud: boolean; local: boolean };
   audioQuality?: 'low' | 'normal' | 'high' | 'lossless';
+  densityPreset?: DensityPreset;
+  uiScale?: number;
 }) {
   if (settings.musicFolder !== undefined) {
     musicFolder.set(settings.musicFolder);
@@ -60,6 +103,15 @@ export function saveSettings(settings: {
     audioQuality.set(settings.audioQuality);
     localStorage.setItem('audio_quality', settings.audioQuality);
   }
+  if (settings.densityPreset !== undefined && isDensityPreset(settings.densityPreset)) {
+    densityPreset.set(settings.densityPreset);
+    localStorage.setItem('ui_density', settings.densityPreset);
+  }
+  if (settings.uiScale !== undefined) {
+    const s = normalizeUiScale(settings.uiScale);
+    uiScale.set(s);
+    localStorage.setItem('ui_scale', String(s));
+  }
 }
 
 export function resetSettings() {
@@ -68,17 +120,21 @@ export function resetSettings() {
   playbackEngine.set('rodio');
   searchSources.set({ youtube: true, soundcloud: true, local: true });
   audioQuality.set('high');
+  densityPreset.set('comfortable');
+  uiScale.set(100);
 
   localStorage.setItem('music_folder', '~/Music');
   localStorage.setItem('download_location', '~/Downloads/Music');
   localStorage.setItem('playback_engine', 'rodio');
   localStorage.setItem('search_sources', JSON.stringify({ youtube: true, soundcloud: true, local: true }));
   localStorage.setItem('audio_quality', 'high');
+  localStorage.setItem('ui_density', 'comfortable');
+  localStorage.setItem('ui_scale', '100');
 }
 
 export const playerStore = derived(
-  [currentTheme, currentTrack, isPlaying, volume, currentTime, duration, shuffle, repeat, showMiniPlayer, activeTab, isSettingsOpen],
-  ([$currentTheme, $currentTrack, $isPlaying, $volume, $currentTime, $duration, $shuffle, $repeat, $showMiniPlayer, $activeTab, $isSettingsOpen]) => ({
+  [currentTheme, currentTrack, isPlaying, volume, currentTime, duration, shuffle, repeat, activeTab, isSettingsOpen],
+  ([$currentTheme, $currentTrack, $isPlaying, $volume, $currentTime, $duration, $shuffle, $repeat, $activeTab, $isSettingsOpen]) => ({
     theme: $currentTheme,
     currentTheme: $currentTheme,
     track: $currentTrack,
@@ -89,7 +145,6 @@ export const playerStore = derived(
     duration: $duration,
     shuffle: $shuffle,
     repeat: $repeat,
-    showMiniPlayer: $showMiniPlayer,
     activeTab: $activeTab,
     isSettingsOpen: $isSettingsOpen
   })
@@ -119,32 +174,162 @@ function formatTime(seconds: number): string {
 }
 
 // Action functions
-export function playPause() {
-  isPlaying.update(playing => !playing);
+export async function setCurrentAndPlay(track: PlayableTrack, opts?: { preview?: boolean }): Promise<void> {
+  if (!opts?.preview) {
+    if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+    isPreviewing.set(false);
+    previewInputId = null;
+    previewSeq++;
+  }
+  currentTrack.set(track);
+  currentTime.set(0);
+  endOfTrack.set(false);
+  duration.set(track.duration > 0 ? track.duration : 0);
+  lastPlaybackError.set('');
+  paused = false;
+  try {
+    await playTrackCmd(track.source);
+    isPlaying.set(true);
+    getSongArtwork(track.source).then(url => { if (url && get(currentTrack)?.id === track.id) currentTrack.update(t => (t ? { ...t, artwork: url } : t)); }).catch(() => {});
+  } catch (err) {
+    lastPlaybackError.set(String(err));
+    isPlaying.set(false);
+    console.error('Failed to play track:', err);
+  }
 }
 
-export function seek(percent: number) {
-  duration.subscribe(d => {
-    if (d > 0) {
-      currentTime.set((percent / 100) * d);
+export const isPreviewing = writable(false);
+export interface PreviewInput { id: string; title: string; artist: string; artwork?: string; url: string; }
+let previewTimer: ReturnType<typeof setTimeout> | null = null;
+let previewSeq = 0;
+let previewInputId: string | null = null;
+
+export async function stopPreview(): Promise<void> {
+  previewSeq++;
+  if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+  isPreviewing.set(false);
+  previewInputId = null;
+  await stopTrackCmd().catch(() => {});
+  isPlaying.set(false);
+}
+
+export async function playPreview(input: PreviewInput): Promise<boolean> {
+  if (previewInputId === input.id && get(isPreviewing)) { await stopPreview(); return false; }
+  const seq = ++previewSeq;
+  if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+  const wasPreview = get(isPreviewing);
+  isPreviewing.set(false);
+  previewInputId = input.id;
+  if (wasPreview) await stopTrackCmd().catch(() => {});   // release old temp file before backend cleanup on next fetch
+  let path: string;
+  try {
+    path = await previewTrackCmd(input.url);
+  } catch (err) {
+    if (seq === previewSeq) previewInputId = null;
+    throw err;
+  }
+  if (seq !== previewSeq) return false; // superseded while downloading
+  await setCurrentAndPlay(
+    { id: `preview-${input.id}`, title: input.title, artist: input.artist, artwork: input.artwork, source: path, duration: 0 },
+    { preview: true },
+  );
+  if (seq !== previewSeq) return false;
+  isPreviewing.set(true);
+  previewTimer = setTimeout(() => { void stopPreview(); }, 15_000);
+  return true;
+}
+
+export async function playPause(): Promise<void> {
+  if (togglePending) return;
+  const track = get(currentTrack);
+  if (!track) return;
+  const playing = get(isPlaying);
+  togglePending = true;
+  try {
+    if (playing) {
+      isPlaying.set(false);
+      await pauseTrackCmd();
+      paused = true;
+    } else {
+      isPlaying.set(true);
+      if (paused) {
+        await resumeTrackCmd();
+        const st = await getPlaybackState().catch(() => null);
+        if (st && !st.playing) {
+          await playTrackCmd(track.source);
+        }
+      } else {
+        await playTrackCmd(track.source);
+      }
+      paused = false;
     }
-  })();
+  } catch (err) {
+    lastPlaybackError.set(String(err));
+    console.error('Playback error:', err);
+    if (!playing) {
+      isPlaying.set(false);
+    } else {
+      isPlaying.set(true);
+    }
+  } finally {
+    togglePending = false;
+  }
 }
 
-export function skipForward() {
-  currentTime.update(t => Math.min(t + 15, 0));
+async function dispatchSeekMs(ms: number): Promise<void> {
+  const seq = ++seekSeq;
+  seekPending = true;
+  const task = async () => {
+    if (seq !== seekSeq) return; // superseded while queued -> coalesce away
+    try { await seekToCmd(ms); }
+    catch (err) { console.error('Seek failed:', err); lastPlaybackError.set(String(err)); }
+    finally { if (seq === seekSeq) seekPending = false; }
+  };
+  seekChain = seekChain.then(task, task);
+  await seekChain;
 }
 
-export function skipBackward() {
-  currentTime.update(t => Math.max(t - 15, 0));
+export async function seek(percent: number): Promise<void> {
+  percent = Math.max(0, Math.min(100, percent));
+  const d = get(duration);
+  if (d <= 0) {
+    lastPlaybackError.set('Cannot seek yet: duration unknown');
+    return;
+  }
+  const targetSec = (percent / 100) * d;
+  currentTime.set(targetSec);
+  const ms = d > 1
+    ? Math.min(Math.round(targetSec * 1000), Math.max(0, Math.round(d * 1000) - 1000))
+    : Math.round(targetSec * 1000);
+  await dispatchSeekMs(ms);
+}
+
+export async function skipForward(): Promise<void> {
+  const cur = get(currentTime);
+  const dur = get(duration);
+  const target = Math.min(Math.max(cur + 15, 0), dur > 0 ? dur : Infinity);
+  currentTime.set(target);
+  await dispatchSeekMs(Math.round(target * 1000));
+}
+
+export async function skipBackward(): Promise<void> {
+  const cur = get(currentTime);
+  const dur = get(duration);
+  const target = Math.min(Math.max(cur - 15, 0), dur > 0 ? dur : Infinity);
+  currentTime.set(target);
+  await dispatchSeekMs(Math.round(target * 1000));
 }
 
 export function setVolume(vol: number) {
-  volume.set(Math.max(0, Math.min(100, vol)));
+  const clamped = Math.max(0, Math.min(100, vol));
+  volume.set(clamped);
+  setVolumeCmd(clamped / 100).catch(err => {
+    lastPlaybackError.set(String(err));
+  });
 }
 
 export function toggleMute() {
-  volume.update(v => (v === 0 ? 80 : 0));
+  setVolume(get(volume) === 0 ? 80 : 0);
 }
 
 export function toggleShuffle() {
@@ -160,9 +345,99 @@ export function cycleRepeat() {
 }
 
 export function previousTrack() {
-  console.log('Previous track');
+  skipRequest.set('prev');
 }
 
 export function nextTrack() {
-  console.log('Next track');
+  skipRequest.set('next');
+}
+
+let lastSyncedPath: string | null | undefined = undefined;
+let libraryCache: Song[] | null = null;
+let syncSeq = 0;
+
+async function syncTrackFromPath(path: string): Promise<void> {
+  try {
+    const seq = ++syncSeq;
+    let fetchedFresh = false;
+    if (!libraryCache) {
+      try {
+        libraryCache = await getLibrary();
+        fetchedFresh = true;
+      } catch {
+        return;
+      }
+    }
+    let song = libraryCache.find(s => s.path === path);
+    if (!song && !fetchedFresh) {
+      // Pre-existing cache may be stale — refetch once.
+      try {
+        libraryCache = await getLibrary();
+        song = libraryCache.find(s => s.path === path);
+      } catch {
+        // Keep existing cache; song stays undefined.
+      }
+    }
+    if (!song || seq !== syncSeq || get(currentTrack)?.source === path) return;
+    currentTrack.set({
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      source: song.path,
+      duration: (song.duration ?? 0) / 1000,
+    });
+    getSongArtwork(path)
+      .then(url => {
+        if (url && seq === syncSeq && get(currentTrack)?.source === path) {
+          currentTrack.update(t => (t ? { ...t, artwork: url } : t));
+        }
+      })
+      .catch(() => {});
+  } catch {
+    // Never throw from playback-state sync.
+  }
+}
+
+// Sync local state with backend playback events (position/duration are ms -> seconds).
+try {
+  listen<PlaybackState>('playback-state', event => {
+    try {
+      const payload = event.payload;
+      if (!payload) return;
+      if (typeof payload.playing === 'boolean') {
+        if (!togglePending) {
+          isPlaying.set(payload.playing);
+        }
+        if (payload.playing) paused = false;
+        else paused = payload.position > 0 && !(payload.duration > 0 && payload.position >= payload.duration);
+      }
+      if (typeof payload.position === 'number') {
+        if (!get(isSeeking) && !seekPending) {
+          currentTime.set(payload.position / 1000);
+        }
+      }
+      if (typeof payload.duration === 'number' && payload.duration > 0) {
+        duration.set(payload.duration / 1000);
+      }
+      if (typeof payload.volume === 'number') volume.set(Math.round(payload.volume * 100));
+      if ('currentPath' in payload && (typeof payload.currentPath === 'string' || payload.currentPath === null)) {
+        if (payload.currentPath !== lastSyncedPath) {
+          lastSyncedPath = payload.currentPath;
+          if (typeof payload.currentPath === 'string' && get(currentTrack)?.source !== payload.currentPath) {
+            void syncTrackFromPath(payload.currentPath);
+          }
+          // null (stopped): keep existing currentTrack — do nothing.
+        }
+      }
+      if (payload.playing && payload.duration > 0 && payload.position >= payload.duration && !get(endOfTrack) && !togglePending && !get(isPreviewing)) {
+        endOfTrack.set(true);
+      }
+    } catch {
+      // Ignore malformed payloads.
+    }
+  }).catch(() => {
+    // Not running under Tauri (e.g. plain browser) — swallow silently.
+  });
+} catch {
+  // listen unavailable — swallow silently.
 }

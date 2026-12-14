@@ -11,7 +11,7 @@ import type { Theme } from '../stores/playerStore';
  * Shared by App.svelte (reactive) and SettingsModal (on save) so both apply
  * themes identically.
  */
-export function loadTheme(themeName: Theme) {
+export function loadTheme(themeName: Theme): Promise<void> {
   document.documentElement.className = `theme-${themeName}`;
   localStorage.setItem('theme', themeName);
 
@@ -23,5 +23,30 @@ export function loadTheme(themeName: Theme) {
     link.rel = 'stylesheet';
     document.head.appendChild(link);
   }
-  link.href = `./themes/${themeName}.css`;
+  const href = `./themes/${themeName}.css`;
+  return new Promise<void>((resolve) => {
+    try {
+      const el = link as HTMLLinkElement;
+      // Already loaded with the same href: resolve immediately.
+      try {
+        if (el.getAttribute('href') === href && el.sheet) {
+          resolve();
+          return;
+        }
+      } catch {}
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        el.removeEventListener('load', done);
+        el.removeEventListener('error', done);
+        resolve();
+      };
+      el.addEventListener('load', done);
+      el.addEventListener('error', done);
+      el.href = href;
+    } catch {
+      resolve();
+    }
+  });
 }

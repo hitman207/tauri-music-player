@@ -8,6 +8,20 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .on_menu_event(|app, event| commands::tray::handle_menu_event(app, event))
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. }
+                if window.label() == "main" || window.label() == "mini" =>
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            tauri::WindowEvent::Focused(false) if window.label() == "mini" => {
+                let _ = window.hide();
+            }
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![
             // Search
             commands::search::search,
@@ -16,9 +30,11 @@ pub fn run() {
             commands::download::download,
             commands::download::cancel_download,
             commands::download::get_downloads,
+            commands::download::preview_track,
             // Playback
             commands::playback::play,
             commands::playback::pause,
+            commands::playback::resume,
             commands::playback::stop,
             commands::playback::set_volume,
             commands::playback::get_volume,
@@ -32,11 +48,21 @@ pub fn run() {
             commands::library::get_library,
             commands::library::remove_from_library,
             commands::library::get_song,
+            commands::library::import_files,
+            commands::library::get_song_artwork,
+            // Tray / mini panel
+            commands::tray::toggle_mini_panel,
+            commands::tray::hide_mini_panel,
+            commands::tray::show_main_window,
         ])
         .setup(|app| {
             register_commands(app)?;
+            // Tray failure must not abort startup: log and continue.
+            if let Err(e) = commands::tray::init_tray(app.handle()) {
+                eprintln!("failed to initialize tray: {}", e);
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
-        .error("error while running tauri application");
+        .expect("error while running tauri application");
 }

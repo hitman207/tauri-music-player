@@ -12,7 +12,6 @@
     duration,
     shuffle,
     repeat,
-    showMiniPlayer,
     activeTab,
     isSettingsOpen,
     progress,
@@ -22,27 +21,31 @@
     seek,
     skipForward,
     skipBackward,
+    previousTrack,
+    nextTrack,
     setVolume,
     toggleMute,
     toggleShuffle,
-    cycleRepeat
+    cycleRepeat,
+    densityPreset,
+    uiScale
   } from './stores/playerStore';
 
   import PlayerView from './components/PlayerView.svelte';
   import LibraryView from './components/LibraryView.svelte';
   import SearchView from './components/SearchView.svelte';
   import SettingsModal from './components/SettingsModal.svelte';
-  import SystemTray from './components/SystemTray.svelte';
   import { loadTheme } from './lib/theme';
+  import { applyAppearance } from './lib/appearance';
 
   // Reactive state based on playerStore
   $: theme = $playerStore.theme || 'zen';
   $: activeTabVal = $playerStore.activeTab || 'player';
   $: isSettings = $playerStore.isSettingsOpen || false;
-  $: miniPlayer = $playerStore.showMiniPlayer || false;
 
   // Theme Manager: applies the active theme (shared util, persists + loads CSS)
   $: loadTheme(theme);
+  $: applyAppearance($densityPreset, $uiScale);
 
   // Keyboard Shortcuts Handler
   function handleKeyDown(e: KeyboardEvent) {
@@ -51,10 +54,6 @@
     }
 
     switch (e.code) {
-      case 'Space':
-        e.preventDefault();
-        playPause();
-        break;
       case 'ArrowRight':
         e.preventDefault();
         skipForward();
@@ -91,21 +90,26 @@
     }
   }
 
+  let unlistenTraySkip: (() => void) | undefined;
+  let unlistenOpenSettings: (() => void) | undefined;
+
   onMount(async () => {
     const saved = localStorage.getItem('theme') || 'zen';
     currentTheme.set(saved as any);
 
     window.addEventListener('keydown', handleKeyDown);
 
-    // System Tray Integration
+    // Mini panel (tray) integration: skip + settings forwarded from the mini panel window
     try {
-      const unlisten = await listen('tray-click', () => {
-        showMiniPlayer.update(s => !s);
+      unlistenTraySkip = await listen('tray-skip', (e) => {
+        const dir = e.payload;
+        if (dir === 'next') nextTrack();
+        else if (dir === 'prev') previousTrack();
       });
-      return () => {
-        unlisten();
-        window.removeEventListener('keydown', handleKeyDown);
-      };
+      unlistenOpenSettings = await listen('open-settings', () => {
+        isSettingsOpen.set(true);
+        activeTab.set('player');
+      });
     } catch {
       // Browser environment fallback
     }
@@ -113,6 +117,8 @@
 
   onDestroy(() => {
     window.removeEventListener('keydown', handleKeyDown);
+    unlistenTraySkip?.();
+    unlistenOpenSettings?.();
   });
 </script>
 
@@ -205,11 +211,11 @@
     </div>
 
     <div class="global-controls">
-      <button class="ctrl-sm" on:click={skipBackward} title="Skip Back">⏮</button>
+      <button class="ctrl-sm" on:click={previousTrack} title="Previous track" aria-label="Previous track">⏮</button>
       <button class="ctrl-sm play-btn-sm" on:click={playPause} title={$isPlaying ? 'Pause' : 'Play'}>
         {$isPlaying ? '⏸' : '▶'}
       </button>
-      <button class="ctrl-sm" on:click={skipForward} title="Skip Forward">⏭</button>
+      <button class="ctrl-sm" on:click={nextTrack} title="Next track" aria-label="Next track">⏭</button>
     </div>
 
     <div class="global-progress-wrapper">
@@ -227,13 +233,6 @@
       <span class="time-txt">{$formattedDuration}</span>
     </div>
   </footer>
-
-  <!-- Mini Player Overlay (Toggled by Tray) -->
-  {#if miniPlayer}
-    <div class="mini-player-overlay" transition:fade>
-      <SystemTray />
-    </div>
-  {/if}
 
   <!-- Settings Modal Overlay -->
   {#if isSettings}
@@ -253,8 +252,8 @@
 
   .app-layout {
     display: grid;
-    grid-template-columns: 260px 1fr;
-    grid-template-rows: 1fr 80px;
+    grid-template-columns: var(--shell-nav-width) 1fr;
+    grid-template-rows: 1fr var(--now-playing-height);
     height: 100vh;
     width: 100vw;
     background: var(--bg-color);
@@ -388,8 +387,8 @@
   }
 
   .mini-artwork {
-    width: 48px;
-    height: 48px;
+    width: var(--thumb-size);
+    height: var(--thumb-size);
     border-radius: 8px;
     background: var(--bg-color);
     border: 1px solid var(--border-color);
@@ -438,8 +437,8 @@
     background: transparent;
     border: 1px solid var(--border-color);
     color: var(--text-color);
-    width: 36px;
-    height: 36px;
+    width: var(--control-size-sm);
+    height: var(--control-size-sm);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -495,58 +494,6 @@
     height: 100%;
     background: var(--accent-color);
     border-radius: 3px;
-  }
-
-  /* Mini Player Overlay */
-  .mini-player-overlay {
-    position: fixed;
-    bottom: 90px;
-    right: 20px;
-    z-index: 100;
-  }
-
-  .mini-player-card {
-    background: var(--panel-bg);
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-    padding: 1rem 1.5rem;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-    width: 250px;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-
-  .mini-player-card h3 {
-    margin: 0;
-    font-size: 0.9rem;
-    opacity: 0.7;
-  }
-
-  .mini-player-card p {
-    margin: 0;
-    font-weight: 600;
-    font-size: 0.95rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .mini-actions {
-    display: flex;
-    gap: 0.5rem;
-  }
-
-  .mini-actions button {
-    flex: 1;
-    padding: 0.4rem;
-    background: var(--accent-color);
-    color: var(--bg-color);
-    border: none;
-    border-radius: 6px;
-    cursor: pointer;
-    font-weight: 600;
-    font-size: 0.8rem;
   }
 
   @media (max-width: 768px) {

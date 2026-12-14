@@ -2,8 +2,7 @@ pub mod download;
 pub mod library;
 pub mod playback;
 pub mod search;
-
-use tauri::AppHandle;
+pub mod tray;
 
 pub fn register_commands(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let app_handle = app.handle().clone();

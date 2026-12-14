@@ -1,0 +1,70 @@
+/* Sole owner of density spacing and sizing CSS custom properties.
+   Consumed via appearance presets (data-density) and UI scale (root font size). */
+
+:root {
+  --space-1: .60rem;
+  --space-2: 1rem;
+  --space-3: 1.50rem;
+  --space-4: 1.75rem;
+  --space-5: 2.50rem;
+  --thumb-size: 3rem;
+  --media-thumb-width: 8rem;
+  --control-size-sm: 2.75rem;
+  --control-size-md: 3.5rem;
+  --control-size-lg: 5rem;
+  --library-sidebar-width: 15rem;
+  --shell-nav-width: 17.5rem;
+  --now-playing-height: 5.5rem;
+  --artwork-size: 19rem;
+}
+
+html[data-density='compact'] {
+  --space-1: .45rem;
+  --space-2: .75rem;
+  --space-3: 1.25rem;
+  --space-4: 1.50rem;
+  --space-5: 2rem;
+  --thumb-size: 2.75rem;
+  --media-thumb-width: 7rem;
+  --control-size-sm: 2.5rem;
+  --control-size-md: 3rem;
+  --control-size-lg: 4.5rem;
+  --library-sidebar-width: 13.75rem;
+  --shell-nav-width: 16.25rem;
+  --now-playing-height: 5rem;
+  --artwork-size: 17.5rem;
+}
+
+html[data-density='comfortable'] {
+  --space-1: .60rem;
+  --space-2: 1rem;
+  --space-3: 1.50rem;
+  --space-4: 1.75rem;
+  --space-5: 2.50rem;
+  --thumb-size: 3rem;
+  --media-thumb-width: 8rem;
+  --control-size-sm: 2.75rem;
+  --control-size-md: 3.5rem;
+  --control-size-lg: 5rem;
+  --library-sidebar-width: 15rem;
+  --shell-nav-width: 17.5rem;
+  --now-playing-height: 5.5rem;
+  --artwork-size: 19rem;
+}
+
+html[data-density='spacious'] {
+  --space-1: .75rem;
+  --space-2: 1.25rem;
+  --space-3: 1.75rem;
+  --space-4: 2rem;
+  --space-5: 3rem;
+  --thumb-size: 3.5rem;
+  --media-thumb-width: 9.5rem;
+  --control-size-sm: 3rem;
+  --control-size-md: 4rem;
+  --control-size-lg: 5.5rem;
+  --library-sidebar-width: 16rem;
+  --shell-nav-width: 18rem;
+  --now-playing-height: 6.25rem;
+  --artwork-size: 21rem;
+}
