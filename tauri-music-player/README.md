@@ -1,72 +1,75 @@
 # Tauri Music Player
 
-A fast desktop music player built with Rust, Tauri 2 and Svelte — YouTube/SoundCloud downloads, instant previews, playlist covers, tray mini-player, and 9 themes.
-
-## Screenshots
-
-### Player
+A fast desktop music player built with **Rust, Tauri 2, and Svelte** — YouTube/SoundCloud downloads, instant 15-second previews, Spotify-style playlists with mosaic covers, a system-tray mini-player, and 9 themes.
 
 ![Player](screenshots/player.png)
 
-Full player view with album cover art and playback controls.
+*Player view in the Retro theme, with embedded cover art and playback controls.*
 
 ## Features
 
-### Library & Playlists
+### Library
 
-- Local library with a Downloads section for downloaded tracks
-- Custom playlists
-- Spotify-style playlists with mosaic covers and a detail hero header
-- Drag-and-drop import: files are copied into `%APPDATA%\tauri-music-player\saves\`
-- Delete a song from its row (small 🗑 button, with confirmation) — deletes the saves copy only
+- **Downloads** — one unified section for everything you download *or* import
+- **Playlists** — Spotify-style overview grid with mosaic covers (built from member artwork), a detail hero header, play/shuffle/export, and delete-playlist
+- **Remove vs. delete, kept distinct:** `×` in a playlist removes the song from that playlist only; the `🗑` button in Downloads deletes it from the library (with confirmation) and removes its app-saves copy — your original files elsewhere are never touched
+- **Drag songs onto playlist chips/cards** (pointer-based dragging that works despite Tauri's native drop handling), or right-click → *Add to playlist*
+- **Drag-and-drop import** from Explorer, plus an **Upload from Computer** button — imported files are copied into the app's saves folder, so library entries stay valid even if you move or delete the original
+- Double-click to play, click / Ctrl / Shift-click to select, right-click context menu, Delete key removal
 
 ### Search & Preview
 
-- Search YouTube and SoundCloud from one place
-- Recommended songs on the Search tab (trending tracks with covers)
-- 15-second click-to-preview for search results
-- Previews are cached, with hover prefetch so playback starts instantly
+- Search **YouTube** and **SoundCloud** from one tab, with cover thumbnails on every result
+- **Recommended for you** on the idle Search tab — trending songs and popular cover versions, with covers
+- **Click any result to preview 15 seconds** of it before downloading
+  - Snippets are fetched with yt-dlp's section download, **cached per song**, and **prefetched on hover** — repeat previews start instantly
+  - Previews never touch your library or play queue, and stop automatically at 15s
 
 ### Downloads
 
-- Download search results to MP3 via yt-dlp (192K)
-- Embedded thumbnails and metadata in downloaded files
-- No console window flashing: subprocesses spawn with `CREATE_NO_WINDOW`
+- Download results to **MP3 (192K)** via yt-dlp, with embedded thumbnails and metadata
+- Files land in the app saves folder and appear in **Downloads** automatically
+- Subprocesses spawn with `CREATE_NO_WINDOW` — no terminal windows flashing while you browse, search, or download
 
 ### Player & Tray
 
-- Instant, packet-level seeking (symphonia) — scrub anywhere without waiting to re-decode
-- Album covers shown in the Player view, the footer bar, and the tray panel
-- System tray mini-player: closing the window hides it to the tray
-  - Left-click the tray icon to toggle the mini-player panel
-  - Right-click menu: Open / Play-Pause / Quit
+- **Instant seeking** — packet-level seeking through symphonia (no re-decoding from the start of the file)
+- Cover art in the Player view, the footer bar, and the tray panel (embedded art is extracted lazily per track)
+- **Close hides to the system tray** instead of quitting — playback keeps going
+  - **Left-click the tray icon** to toggle a small mini-player panel (cover, title, prev/play/next, seek, volume, open-app and settings shortcuts)
+  - **Right-click menu:** Open Music Player · Play/Pause · Quit
+- The release build is a GUI-subsystem executable — launching it never opens a terminal
 
 ### Customization
 
-- 9 themes: zen (default), retro, classic, dark, light, ocean, neon, forest, gold
-- Density customization in Settings > Appearance:
-  Compact / Comfortable / Spacious
-- UI Scale slider: 90%–125%
+- **9 themes:** zen (default), retro, classic, dark, light, ocean, neon, forest, gold
+- **Density presets** in Settings → Appearance: Compact / Comfortable (default) / Spacious
+- **UI Scale slider** (90–125%) with live preview; Cancel reverts, Save persists
+
+## Screenshots
+
+| Player | *(more shots welcome — PRs/issues with captures are appreciated)* |
+| --- | --- |
+
+The screenshot above shows the Player in the **Retro** theme. Library, Search, and Settings follow the same density tokens and theme variables, so every view rescales cleanly between Compact and Spacious.
 
 ## Tech Stack
 
-Rust (Tauri 2.13) · Svelte 4 · Vite · symphonia / rodio (audio) ·
-SQLite via sqlx (library database) · yt-dlp + ffmpeg (external tools for online features)
-
-Tauri keeps the desktop shell small and fast: a native Rust backend with a
-Svelte frontend rendered in the system WebView.
+- **Rust + Tauri 2.13** desktop shell (tray, windows, commands)
+- **Svelte 4 + Vite** frontend in the system WebView2
+- **symphonia / rodio** audio decoding with packet-level seeking
+- **SQLite via sqlx** for the track library
+- **yt-dlp + ffmpeg** (external tools on `PATH`) for search, downloads, and previews
 
 ## Getting Started
 
 ### Prerequisites
 
-- **Windows** desktop
-- **Rust toolchain** — for building from source
-- **Node 18+** — for the frontend
-- **WebView2 runtime** — preinstalled on Windows 11
+- **Windows** desktop with the **WebView2 runtime** (preinstalled on Windows 11)
+- **Rust toolchain** and **Node 18+** — only needed to build from source
 - For downloads, search, and previews only:
-  - **yt-dlp** on `PATH`
-  - **ffmpeg** on `PATH`
+  - [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on `PATH`
+  - [`ffmpeg`](https://ffmpeg.org/) on `PATH`
 
 Playing files already in your library needs neither yt-dlp nor ffmpeg.
 
@@ -77,7 +80,7 @@ npm install
 npm run tauri dev
 ```
 
-This starts the Vite dev server with hot reload and launches the app window.
+Starts the Vite dev server with hot reload and launches the app window. On first run, `node_modules/` and Rust build artifacts under `src/tauri/target/` are created automatically.
 
 ### Build a release executable
 
@@ -86,34 +89,63 @@ npm install
 npm run tauri build -- --no-bundle
 ```
 
-The release executable is produced at:
+Produces a standalone, console-free executable:
 
 ```text
 src/tauri/target/release/tauri-music-player.exe
 ```
 
-> The release `.exe` is not committed to the repository (it is gitignored) —
-> build it from source as shown above.
+Point a desktop shortcut at it for one-click, terminal-free launching. (The `.exe` is gitignored — build it from source as shown above.)
 
 ### Where your data lives
 
-All app data is stored under:
-
 ```text
 %APPDATA%\tauri-music-player\
-├── library.db   # track library, favorites, and playlists (SQLite)
+├── library.db   # track library (SQLite)
 └── saves\       # imported and downloaded audio files
+```
+
+Playlists, theme, density, and UI scale are stored in the WebView's local storage.
+
+## Project Structure
+
+```text
+tauri-music-player/
+├── screenshots/            # README images
+├── docs/                   # design specs
+└── src/
+    ├── frontend/           # Svelte UI
+    │   ├── components/     # Library, Player, Search, Settings, tray panel
+    │   ├── stores/         # player + library state
+    │   ├── commands/       # typed Tauri command wrappers
+    │   ├── lib/            # theme + appearance helpers
+    │   ├── public/themes/  # the 9 theme stylesheets
+    │   └── themes/         # alias variables with zen fallbacks
+    └── tauri/              # Rust backend + config + icons
+        ├── capabilities/
+        ├── icons/
+        └── src/
+            ├── commands/   # playback, search, download, library, tray
+            ├── lib.rs
+            └── models.rs
 ```
 
 ## Keyboard Shortcuts
 
 | Key | Action |
 | --- | --- |
-| `Space` | Play / pause (Player view; guarded against focused buttons) |
-| `Shift` + `←` / `→` | Previous / next track |
+| `Space` | Play / pause (Player view) |
 | `←` / `→` | Seek −15s / +15s |
+| `Shift` + `←` / `→` | Previous / next track |
 | `↑` / `↓` | Volume up / down |
 | `M` | Mute |
 | `S` | Shuffle |
-| `R` | Repeat |
-| `Delete` | Remove selected track (library) |
+| `R` | Repeat (off → all → one) |
+| `Delete` | In Downloads: delete selected song · In a playlist: remove from playlist |
+| `Esc` | Close tray panel / clear search |
+
+## Tray Tips
+
+- Closing the window (X button) **hides the app to the tray** — it does not quit. Use the tray right-click menu → **Quit** to exit fully (this also stops the dev server when running via `npm run tauri dev`).
+- If you don't see the Music Player icon, click the **^** overflow button in the Windows notification area.
+- The mini panel syncs track, position, and volume with the main window automatically; prev/next act on your library queue.
