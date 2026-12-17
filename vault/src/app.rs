@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::clipboard::{self, ArboardClipboard};
 use crate::generator::{generate, PasswordOptions};
 use crate::models::Entry;
 use crate::session::Session;
@@ -27,7 +28,6 @@ pub struct VaultApp {
     search: String,
     selected_id: Option<String>,
     reveal: bool,
-    clipboard_clear_at: Option<Instant>,
     draft: Draft,
     change_open: bool,
     change_old: String,
@@ -47,7 +47,6 @@ impl VaultApp {
             search: String::new(),
             selected_id: None,
             reveal: false,
-            clipboard_clear_at: None,
             draft: Draft::default(),
             change_open: false,
             change_old: String::new(),
@@ -65,6 +64,12 @@ impl VaultApp {
 
     fn touch(&mut self) {
         self.session.touch();
+    }
+
+    fn note_activity(&mut self, changed: bool) {
+        if changed {
+            self.touch();
+        }
     }
 
     fn persist(&mut self) {
@@ -105,13 +110,13 @@ impl VaultApp {
     }
 
     fn copy_password(&mut self, value: String) {
-        std::thread::spawn(move || {
-            if let Ok(mut clipboard) = arboard::Clipboard::new() {
-                let _ = clipboard.set_text(value);
+        match ArboardClipboard::new() {
+            Ok(board) => {
+                clipboard::copy_and_clear(board, value, CLIPBOARD_CLEAR);
+                self.status = Some("Password copied — clipboard clears shortly".into());
             }
-        });
-        self.clipboard_clear_at = Some(Instant::now() + CLIPBOARD_CLEAR);
-        self.status = Some("Password copied — clipboard clears shortly".into());
+            Err(e) => self.error = Some(format!("Clipboard unavailable: {e}")),
+        }
         self.touch();
     }
 
@@ -204,19 +209,6 @@ impl VaultApp {
             self.status = Some("Locked after inactivity".into());
         }
 
-        if self
-            .clipboard_clear_at
-            .map(|t| now >= t)
-            .unwrap_or(false)
-        {
-            std::thread::spawn(|| {
-                if let Ok(mut clipboard) = arboard::Clipboard::new() {
-                    let _ = clipboard.set_text(String::new());
-                }
-            });
-            self.clipboard_clear_at = None;
-        }
-
         let remaining = IDLE_TIMEOUT.saturating_sub(self.session.idle_elapsed(now));
         let secs = remaining.as_secs();
 
@@ -239,7 +231,12 @@ impl VaultApp {
         egui::SidePanel::left("entries").default_width(280.0).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Search:");
-                ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(160.0));
+                if ui
+                    .add(egui::TextEdit::singleline(&mut self.search).desired_width(160.0))
+                    .changed()
+                {
+                    self.note_activity(true);
+                }
             });
             ui.separator();
             if ui.button("+ New entry").clicked() {
@@ -287,29 +284,48 @@ impl VaultApp {
 
             ui.horizontal(|ui| {
                 ui.label("Title:");
-                ui.text_edit_singleline(&mut self.draft.title);
+                if ui.text_edit_singleline(&mut self.draft.title).changed() {
+                    self.note_activity(true);
+                }
             });
             ui.horizontal(|ui| {
                 ui.label("Username:");
-                ui.text_edit_singleline(&mut self.draft.username);
+                if ui.text_edit_singleline(&mut self.draft.username).changed() {
+                    self.note_activity(true);
+                }
             });
             ui.horizontal(|ui| {
                 ui.label("Password:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.draft.password).password(!self.reveal),
-                );
-                ui.checkbox(&mut self.reveal, "Reveal");
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.draft.password)
+                            .password(!self.reveal),
+                    )
+                    .changed()
+                {
+                    self.note_activity(true);
+                }
+                if ui.checkbox(&mut self.reveal, "Reveal").changed() {
+                    self.touch();
+                }
             });
             ui.horizontal(|ui| {
                 ui.label("URL:");
-                ui.text_edit_singleline(&mut self.draft.url);
+                if ui.text_edit_singleline(&mut self.draft.url).changed() {
+                    self.note_activity(true);
+                }
             });
             ui.label("Notes:");
-            ui.add(
-                egui::TextEdit::multiline(&mut self.draft.notes)
-                    .desired_rows(4)
-                    .desired_width(f32::INFINITY),
-            );
+            if ui
+                .add(
+                    egui::TextEdit::multiline(&mut self.draft.notes)
+                        .desired_rows(4)
+                        .desired_width(f32::INFINITY),
+                )
+                .changed()
+            {
+                self.note_activity(true);
+            }
 
             ui.add_space(10.0);
             ui.horizontal(|ui| {
@@ -373,15 +389,30 @@ impl VaultApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Current:");
-                    ui.add(egui::TextEdit::singleline(&mut self.change_old).password(true));
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut self.change_old).password(true))
+                        .changed()
+                    {
+                        self.note_activity(true);
+                    }
                 });
                 ui.horizontal(|ui| {
                     ui.label("New:");
-                    ui.add(egui::TextEdit::singleline(&mut self.change_new).password(true));
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut self.change_new).password(true))
+                        .changed()
+                    {
+                        self.note_activity(true);
+                    }
                 });
                 ui.horizontal(|ui| {
                     ui.label("Confirm:");
-                    ui.add(egui::TextEdit::singleline(&mut self.change_confirm).password(true));
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut self.change_confirm).password(true))
+                        .changed()
+                    {
+                        self.note_activity(true);
+                    }
                 });
                 if ui.button("Change").clicked() {
                     if self.change_new != self.change_confirm {
@@ -423,5 +454,19 @@ impl eframe::App for VaultApp {
         } else {
             self.locked_ui(ctx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typing_resets_idle_clock() {
+        let mut app = VaultApp::new();
+        std::thread::sleep(Duration::from_millis(20));
+        let before = app.session.idle_elapsed(Instant::now());
+        app.note_activity(true);
+        assert!(app.session.idle_elapsed(Instant::now()) < before);
     }
 }

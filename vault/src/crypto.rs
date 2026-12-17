@@ -17,6 +17,22 @@ pub const NONCE_LEN: usize = 24;
 pub const KEY_LEN: usize = 32;
 pub const HEADER_LEN: usize = 4 + 2 + 4 + 4 + 4 + SALT_LEN;
 pub const TAG_LEN: usize = 16;
+const MAX_M_COST: u32 = 1_048_576; // 1 GiB
+const MAX_T_COST: u32 = 10;
+const MAX_P_COST: u32 = 16;
+
+fn validate_params(params: &KdfParams) -> Result<(), VaultError> {
+    if params.m_cost == 0
+        || params.t_cost == 0
+        || params.p_cost == 0
+        || params.m_cost > MAX_M_COST
+        || params.t_cost > MAX_T_COST
+        || params.p_cost > MAX_P_COST
+    {
+        return Err(VaultError::BadParams);
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KdfParams {
@@ -60,9 +76,7 @@ pub enum VaultError {
 }
 
 pub fn derive_key(master: &str, params: &KdfParams) -> Result<Zeroizing<[u8; KEY_LEN]>, VaultError> {
-    if params.m_cost == 0 || params.t_cost == 0 || params.p_cost == 0 {
-        return Err(VaultError::BadParams);
-    }
+    validate_params(params)?;
     let argon2_params = Params::new(
         params.m_cost,
         params.t_cost,
@@ -266,5 +280,20 @@ mod tests {
             &*derive_key("m", &p).unwrap(),
             &*derive_key("n", &p).unwrap()
         );
+    }
+
+    #[test]
+    fn absurd_kdf_params_are_rejected() {
+        let mut p = KdfParams::recommended();
+        p.m_cost = 2_000_000;
+        assert!(matches!(validate_params(&p), Err(VaultError::BadParams)));
+        let mut p2 = KdfParams::recommended();
+        p2.t_cost = 11;
+        assert!(matches!(validate_params(&p2), Err(VaultError::BadParams)));
+        let mut p3 = KdfParams::recommended();
+        p3.p_cost = 17;
+        assert!(matches!(validate_params(&p3), Err(VaultError::BadParams)));
+        let ok = KdfParams::recommended();
+        assert!(validate_params(&ok).is_ok());
     }
 }

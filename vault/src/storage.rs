@@ -6,6 +6,10 @@ use crate::crypto::{
 };
 use crate::models::VaultData;
 
+fn rename_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
 pub struct SessionData {
     pub params: KdfParams,
     pub key: Zeroizing<[u8; KEY_LEN]>,
@@ -33,15 +37,18 @@ impl VaultStore {
     }
 
     fn write_atomic(&self, bytes: &[u8]) -> Result<(), VaultError> {
+        self.write_atomic_with(bytes, rename_replace)
+    }
+
+    fn write_atomic_with(
+        &self,
+        bytes: &[u8],
+        rename: fn(&Path, &Path) -> std::io::Result<()>,
+    ) -> Result<(), VaultError> {
         Self::ensure_parent(&self.path)?;
         let tmp = self.path.with_extension("vlt.tmp");
         std::fs::write(&tmp, bytes)?;
-        if std::fs::rename(&tmp, &self.path).is_err() {
-            if self.path.exists() {
-                std::fs::remove_file(&self.path)?;
-            }
-            std::fs::rename(&tmp, &self.path)?;
-        }
+        rename(&tmp, &self.path)?;
         Ok(())
     }
 
@@ -147,5 +154,30 @@ mod tests {
         s.change_master(&mut session, "old", "new").unwrap();
         assert!(s.open("new").is_ok());
         assert!(s.open("old").is_err());
+    }
+
+    #[test]
+    fn failed_rename_does_not_delete_existing_vault() {
+        let (_d, s) = store();
+        s.create("master").unwrap();
+        let before = std::fs::read(&s.path).unwrap();
+        let mut session = s.open("master").unwrap();
+        session.data.entries.push(Entry::new(
+            "t".into(),
+            "u".into(),
+            "p".into(),
+            "".into(),
+            "".into(),
+        ));
+        let bytes =
+            crate::crypto::save_file(&session.key, &session.params, &session.data).unwrap();
+        let result = s.write_atomic_with(&bytes, |_from, _to| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "simulated rename failure",
+            ))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&s.path).unwrap(), before);
     }
 }
