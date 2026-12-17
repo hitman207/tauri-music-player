@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 eframe = "0.29"
+egui = "0.29"
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 rand = "0.8"
