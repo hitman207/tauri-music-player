@@ -16,6 +16,7 @@
     type LibraryTrack, type Playlist, type SidebarSection,
   } from '../stores/libraryStore';
   import { getSongArtwork, type Song } from '../commands/library';
+  import { pickExportFolder, exportToFolder } from '../commands/export';
   import { currentTheme } from '../stores/playerStore';
 
   const dispatch = createEventDispatcher<{ download: string[] }>();
@@ -42,6 +43,27 @@
     playlistMessage = msg;
     clearTimeout(playlistMessageTimer);
     playlistMessageTimer = setTimeout(() => (playlistMessage = ''), 2500);
+  }
+
+  function safe(name: string): string {
+    return name.replace(/[\\/:*?"<>|]/g, '').trim() || 'playlist';
+  }
+
+  async function exportSelection(name: string, tracks: LibraryTrack[]): Promise<void> {
+    const folder = await pickExportFolder();
+    if (!folder) return;
+    try {
+      const json = JSON.stringify({ playlist: { name, tracks } }, null, 2);
+      // libraryStore keeps the local file path in sourceUrl (from song.path).
+      // Streaming entries carry a URL instead — the backend skips non-files.
+      const sources = tracks.map((t) => t.sourceUrl).filter((p) => !!p && !/^https?:\/\//i.test(p));
+      const res = await exportToFolder(folder, `${safe(name)}.json`, json, sources);
+      showPlaylistMessage(
+        `Exported ${res.copied} song(s) + playlist.json to ${res.folder}${res.skipped ? ` (${res.skipped} skipped)` : ''}`,
+      );
+    } catch (err) {
+      showPlaylistMessage('Export failed: ' + String(err));
+    }
   }
 
   function uniquePlaylistName(): string {
@@ -147,10 +169,7 @@
 
   function handleExportCurrentPlaylist() {
     if (!selectedPlaylist) return;
-    downloadJson(
-      JSON.stringify({ playlist: { ...selectedPlaylist, tracks: playlistTracks } }, null, 2),
-      'playlist.json',
-    );
+    void exportSelection(selectedPlaylist.name || 'playlist', playlistTracks);
   }
 
   /* ── mosaic cover artwork ─────────────────────────────── */
@@ -279,26 +298,8 @@
   }
 
   function menuExport() {
-    downloadJson(
-      exportPlaylistSelection(),
-      'playlist.json'
-    );
+    void exportSelection('selection', selectedTracks());
     closeMenu();
-  }
-
-  function exportPlaylistSelection(): string {
-    const tracks = selectedTracks();
-    return JSON.stringify({ playlist: { name: 'selection', tracks } }, null, 2);
-  }
-
-  function downloadJson(json: string, filename: string) {
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
   }
 
   /* ── quick actions ──────────────────────────────────────── */
@@ -311,10 +312,7 @@
   }
 
   function handleExportPlaylist() {
-    downloadJson(
-      JSON.stringify({ playlist: { name: 'library', tracks: $filteredLibrary } }, null, 2),
-      'library-playlist.json'
-    );
+    void exportSelection('library', $filteredLibrary);
   }
 
   function handleDownload(track: LibraryTrack) {
@@ -571,6 +569,14 @@
       });
       // Load persisted library from the backend on start.
       refreshLibrary();
+      // Repair legacy rows whose artist was stored as "Unknown Artist"
+      // (downloaded files are untagged, so there is no tag to re-read).
+      try {
+        const fixed = await invoke<number>('backfill_unknown_artists');
+        if (fixed > 0) refreshLibrary();
+      } catch {
+        // Backfill is best-effort — a failed lookup leaves rows untouched.
+      }
     } catch {
       // Browser/dev environment without Tauri — HTML5 drop fallback below still works.
     }
@@ -664,9 +670,6 @@
         })})</span>
       </h2>
       <div class="header-actions">
-
-
-  <!-- ── Header actions ────────────────────────────────────── -->
         {#if $activeSection === 'downloads'}
           <button class="btn primary" on:click={handlePlayAll} disabled={$filteredLibrary.length === 0}>
             ▶ Play All

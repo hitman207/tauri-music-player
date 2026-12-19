@@ -81,6 +81,7 @@
   ];
 
   let searchResultsData: SearchResult[] = [];
+  let visibleResults: SearchResult[] = [];
 
   let hasSearched = false;
   let recommendedResults: SearchResult[] = [];
@@ -118,7 +119,13 @@
     }
   }
 
-  $: visibleResults = applySort(applyFilters(hasSearched ? searchResultsData : recommendedResults));
+  // Svelte tracks store values only when referenced directly in a reactive
+  // statement, so touch these here or filter/sort changes won't recompute.
+  $: {
+    void $durationFilter;
+    void $sortOption;
+    visibleResults = applySort(applyFilters(hasSearched ? searchResultsData : recommendedResults));
+  }
 
   interface BackendTrack {
     id: string; title: string; artist: string; url: string;
@@ -136,9 +143,7 @@
       thumbnailUrl: t.thumbnail ?? '',
       duration: t.duration ?? 0,
       views: t.viewCount ?? 0,
-      source: (t.source === 'soundcloud' || t.source === 'bilibili' || t.source === 'niconico'
-        ? t.source
-        : 'youtube') as AudioSource,
+      source: (t.source === 'soundcloud' ? 'soundcloud' : 'youtube') as AudioSource,
       url: t.url,
       uploadedAt: t.uploadDate ?? '',
       fileSize: 0,
@@ -174,18 +179,17 @@
     searchError = '';
     searchResultsData = [];
     try {
-      const advanced = $advancedQuery.trim();
       if (advanced) {
-        // Accept any yt-dlp search prefix; default to YouTube search for plain text.
-        const match = advanced.match(/^(ytsearchdate|ytsearch|scsearch|bilisearch|nicosearchdate|nicosearch)\d*:(.*)$/i);
+        // Accept yt-dlp search prefixes; plain text defaults to YouTube search.
+        const match = advanced.match(/^(ytsearchdate|ytsearch|scsearch)\d*:(.*)$/i);
         const command = match ? match[1].toLowerCase() : 'ytsearch';
         const rawQuery = (match ? match[2] : advanced).trim();
         if (!rawQuery) throw new Error('Enter a search term after the prefix.');
         const tracks = await runSearchQuery(command, rawQuery, {
           limit: $resultCount,
-          dateAfter: $searchDateAfter || null,
-          language: $searchLanguage || null,
-          region: $searchRegion || null,
+          dateAfter: $searchDateAfter,
+          language: $searchLanguage,
+          region: $searchRegion,
           musicOnly: $searchMusicOnly,
           safeSearch: $searchSafeSearch,
         });
@@ -550,7 +554,7 @@
       class="advanced-query-input"
       aria-label="Advanced yt-dlp query"
     />
-    <span class="advanced-hint">Any yt-dlp search prefix (ytsearch, ytsearchdate, scsearch, …)</span>
+    <span class="advanced-hint">Any yt-dlp search prefix (ytsearch, scsearch, bilisearch, nicosearch, …)</span>
   </div>
 {/if}
 

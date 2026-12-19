@@ -54,6 +54,77 @@ async fn init_database() -> Result<Pool<Sqlite>, sqlx::Error> {
     Ok(pool)
 }
 
+/// Re-resolve the artist for library songs still marked "Unknown Artist".
+/// Downloaded mp3s are intentionally untagged (no --add-metadata for speed),
+/// so the file itself has no artist to re-read. We query yt-dlp by the stored
+/// title and take the top result's uploader/channel/artist. Network failures
+/// leave the row untouched; the caller can retry later.
+#[tauri::command]
+pub async fn backfill_unknown_artists(pool: State<'_, LibraryDb>) -> Result<usize, String> {
+    let pool = {
+        let guard = pool.lock().unwrap();
+        guard.as_ref().cloned().ok_or_else(|| "Database not initialized".to_string())?
+    };
+
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, title FROM songs WHERE artist = 'Unknown Artist' OR artist = '' OR artist = 'Unknown' ORDER BY title LIMIT 50"
+    )
+    .fetch_all(&pool)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut updated = 0usize;
+    for (id, title) in rows {
+        let clean = title.trim();
+        if clean.is_empty() {
+            continue;
+        }
+        let query = format!("ytsearch3:{}", clean.chars().take(150).collect::<String>());
+        let child = tokio::process::Command::new("yt-dlp")
+            .creation_flags(0x0800_0000)
+            .args(["--flat-playlist", "--dump-json", "--no-warnings", "--ignore-errors", &query])
+            .output()
+            .await;
+        let output = match child {
+            Ok(o) if o.status.success() => o,
+            _ => continue, // network/yt-dlp failure: leave row untouched
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let mut best: Option<String> = None;
+        for line in stdout.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(line) {
+                for key in ["uploader", "channel", "artist", "creator", "uploader_id", "user"] {
+                    if let Some(v) = json.get(key).and_then(|v| v.as_str()) {
+                        let s = v.trim();
+                        if !s.is_empty()
+                            && !s.eq_ignore_ascii_case("unknown artist")
+                            && !s.eq_ignore_ascii_case("unknown")
+                        {
+                            best = Some(s.to_string());
+                            break;
+                        }
+                    }
+                }
+            }
+            if best.is_some() {
+                break;
+            }
+        }
+        if let Some(artist) = best {
+            let _ = sqlx::query("UPDATE songs SET artist = ? WHERE id = ?")
+                .bind(&artist)
+                .bind(&id)
+                .execute(&pool)
+                .await;
+            updated += 1;
+        }
+    }
+    Ok(updated)
+}
+
 #[tauri::command]
 pub async fn scan_folder(
     path: String,
@@ -795,5 +866,127 @@ pub async fn get_song_artwork(path: String) -> Result<Option<String>, String> {
     }
 
     Ok(visuals_to_data_url(&visuals))
+}
+
+/// Result of a Library export to a user-chosen folder.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub copied: usize,
+    pub skipped: usize,
+    pub folder: String,
+    pub json_path: String,
+}
+
+/// Return a path inside `dir` based on `sanitized_name` that does not exist yet,
+/// appending ` (2)`, ` (3)`, ... before the extension on collisions. The caller
+/// must pass a name with no path separators (sanitized via `Path::file_name`).
+fn unique_export_destination(dir: &Path, sanitized_name: &std::ffi::OsStr) -> PathBuf {
+    let initial = dir.join(sanitized_name);
+    if !initial.exists() {
+        return initial;
+    }
+
+    let name = Path::new(sanitized_name);
+    let stem = name
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_string());
+    let ext = name
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    for n in 2..10000u32 {
+        let candidate_name = if ext.is_empty() {
+            format!("{} ({})", stem, n)
+        } else {
+            format!("{} ({}).{}", stem, n, ext)
+        };
+        let candidate = dir.join(candidate_name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+
+    // Fallback for an absurd number of collisions: timestamp suffix.
+    dir.join(format!(
+        "{}-{}",
+        stem,
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ))
+}
+
+/// Export the Library to a user-chosen folder: copy every audio source file and
+/// write the JSON manifest. Existing files are never overwritten — collisions
+/// get a ` (n)` suffix. Returns the copy/skip counts and the paths written.
+#[tauri::command]
+pub async fn export_to_folder(
+    folder: String,
+    json_name: String,
+    json_content: String,
+    sources: Vec<String>,
+) -> Result<ExportResult, String> {
+    if folder.trim().is_empty() {
+        return Err("Export folder must not be empty".to_string());
+    }
+
+    let folder_path = PathBuf::from(&folder);
+    std::fs::create_dir_all(&folder_path)
+        .map_err(|e| format!("Failed to create export folder: {}", e))?;
+
+    let audio_extensions = ["mp3", "flac", "wav", "ogg", "m4a", "aac", "opus"];
+    let mut copied = 0usize;
+    let mut skipped = 0usize;
+
+    for source in &sources {
+        let src = Path::new(source);
+        let is_audio = src.is_file()
+            && src
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| audio_extensions.contains(&e.to_lowercase().as_str()))
+                .unwrap_or(false);
+        if !is_audio {
+            skipped += 1;
+            continue;
+        }
+
+        // Strip any directory components so only the basename is used.
+        let file_name = match src.file_name() {
+            Some(n) => n,
+            None => {
+                skipped += 1;
+                continue;
+            }
+        };
+
+        let dest = unique_export_destination(&folder_path, file_name);
+        match std::fs::copy(src, &dest) {
+            Ok(_) => copied += 1,
+            Err(e) => {
+                eprintln!("Failed to export {}: {}", source, e);
+                skipped += 1;
+            }
+        }
+    }
+
+    // Sanitize the JSON name down to its basename, then write without overwriting.
+    let json_file_name = Path::new(&json_name)
+        .file_name()
+        .ok_or_else(|| "Invalid export JSON name".to_string())?;
+    let json_path = unique_export_destination(&folder_path, json_file_name);
+    std::fs::write(&json_path, &json_content)
+        .map_err(|e| format!("Failed to write export JSON: {}", e))?;
+
+    Ok(ExportResult {
+        copied,
+        skipped,
+        folder: folder.clone(),
+        json_path: json_path.to_string_lossy().into_owned(),
+    })
 }
 

@@ -204,14 +204,41 @@ fn upgrade_soundcloud_thumbnail(url: &str) -> String {
     }
 }
 
+/// Pick the artist from whichever key yt-dlp populated. Flat-playlist search
+/// results use `channel` (YouTube) or `artist`/`user` (SoundCloud), often with
+/// no `uploader` at all — reading only `uploader` yields "Unknown Artist".
+fn pick_artist(json: &Value) -> String {
+    const KEYS: [&str; 6] = [
+        "uploader", "channel", "artist", "creator", "uploader_id", "user",
+    ];
+    for key in KEYS {
+        if let Some(v) = json.get(key).and_then(|v| v.as_str()) {
+            let s = v.trim();
+            if !s.is_empty()
+                && !s.eq_ignore_ascii_case("unknown artist")
+                && !s.eq_ignore_ascii_case("unknown")
+            {
+                return s.to_string();
+            }
+        }
+    }
+    // Last resort: many titles are "Artist - Song" / "Artist – Song".
+    if let Some(title) = json.get("title").and_then(|v| v.as_str()) {
+        for sep in [" - ", " – ", " — "] {
+            if let Some((artist, song)) = title.split_once(sep) {
+                if !artist.trim().is_empty() && !song.trim().is_empty() {
+                    return artist.trim().to_string();
+                }
+            }
+        }
+    }
+    "Unknown Artist".to_string()
+}
+
 fn parse_youtube_result(json: &Value) -> Option<Track> {
     let id = json.get("id")?.as_str()?.to_string();
     let title = json.get("title")?.as_str()?.to_string();
-    let artist = json
-        .get("uploader")
-        .and_then(|v| v.as_str())
-        .unwrap_or("Unknown Artist")
-        .to_string();
+    let artist = pick_artist(json);
     let url = format!("https://www.youtube.com/watch?v={}", id);
     let thumbnail = pick_thumbnail(json, false);
     let duration = json.get("duration").and_then(|v| v.as_u64());
@@ -241,11 +268,7 @@ fn parse_soundcloud_result(json: &Value) -> Option<Track> {
             .or_else(|| v.as_u64().map(|n| n.to_string()))
     })?;
     let title = json.get("title")?.as_str()?.to_string();
-    let artist = json
-        .get("uploader")
-        .and_then(|v| v.as_str())
-        .unwrap_or("Unknown Artist")
-        .to_string();
+    let artist = pick_artist(json);
     let url = json.get("webpage_url")?.as_str()?.to_string();
     let thumbnail = pick_thumbnail(json, true);
     let duration = json.get("duration").and_then(|v| v.as_u64());
@@ -290,13 +313,7 @@ fn parse_generic_result(json: &Value, source: TrackSource) -> Option<Track> {
         .and_then(|v| v.as_str())
         .unwrap_or(&id)
         .to_string();
-    let artist = json
-        .get("uploader")
-        .or_else(|| json.get("channel"))
-        .or_else(|| json.get("artist"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("Unknown Artist")
-        .to_string();
+    let artist = pick_artist(json);
     let thumbnail = pick_thumbnail(json, false);
     let duration = json.get("duration").and_then(|v| v.as_u64());
     let upload_date = json
@@ -335,79 +352,64 @@ pub async fn search_query(
     query: String,
     options: Option<SearchOptions>,
 ) -> Result<Vec<Track>, String> {
-    // Only known search extractors are allowed — the command slot must never
-    // become an arbitrary yt-dlp argument injection vector. The value selects
-    // both the yt-dlp prefix and which parser interprets the JSON results.
-    #[derive(Clone, Copy)]
+    // The command slot is a fixed prefix whitelist, never a free-form CLI value.
+    // Each prefix maps to the parser that understands its result shape.
     enum Kind { YouTube, SoundCloud, Bilibili, Niconico }
-    let (prefix, kind) = match command.as_str() {
-        "ytsearch" | "ytsearchdate" => ("ytsearch", Kind::YouTube),
-        "scsearch" => ("scsearch", Kind::SoundCloud),
-        "bilisearch" => ("bilisearch", Kind::Bilibili),
-        "nicosearch" | "nicosearchdate" => ("nicosearch", Kind::Niconico),
+    let (kind, is_youtube) = match command.as_str() {
+        "ytsearch" | "ytsearchdate" => (Kind::YouTube, true),
+        "scsearch" => (Kind::SoundCloud, false),
+        "bilisearch" => (Kind::Bilibili, false),
+        "nicosearch" | "nicosearchdate" => (Kind::Niconico, false),
         _ => return Err(format!("Unsupported search command: {}", command)),
     };
+
     if query.trim().is_empty() {
         return Err("Search query is empty".to_string());
     }
     let query: String = query.chars().take(200).collect();
-    // yt-dlp search URLs need a colon between the prefix and the term,
-    // e.g. "ytsearch10:lofi", "nicosearch:music".
+    // yt-dlp search URLs need a colon between prefix and term: "nicosearch:music".
     let target = format!("{}:{}", command, query);
 
-    let mut args: Vec<String> = vec![
-        "--flat-playlist".to_string(),
-        "--dump-json".to_string(),
-        "--no-warnings".to_string(),
-        "--ignore-errors".to_string(),
-    ];
-
+    let mut optional: Vec<String> = Vec::new();
     if let Some(opts) = &options {
         if let Some(limit) = opts.limit {
-            let capped = limit.clamp(1, 50);
-            args.push("--playlist-end".to_string());
-            args.push(capped.to_string());
+            optional.push("--playlist-end".to_string());
+            optional.push(limit.clamp(1, 50).to_string());
         }
         if let Some(date) = &opts.date_after {
             if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) {
-                args.push("--dateafter".to_string());
-                args.push(date.clone());
+                optional.push("--dateafter".to_string());
+                optional.push(date.clone());
             }
         }
         if let Some(lang) = &opts.language {
-            if lang.len() == 2 && lang.bytes().all(|b| b.is_ascii_alphabetic())
-                && prefix == "ytsearch"
-            {
-                args.push("--extractor-args".to_string());
-                args.push(format!("youtube:lang={}", lang.to_lowercase()));
+            if is_youtube && lang.len() == 2 && lang.bytes().all(|b| b.is_ascii_alphabetic()) {
+                optional.push("--extractor-args".to_string());
+                optional.push(format!("youtube:lang={}", lang));
             }
         }
         if let Some(region) = &opts.region {
             if region.len() == 2 && region.bytes().all(|b| b.is_ascii_alphabetic()) {
-                args.push("--geo-bypass-country".to_string());
-                args.push(region.to_uppercase());
+                optional.push("--geo-bypass-country".to_string());
+                optional.push(region.clone());
             }
         }
         if opts.music_only == Some(true) {
-            args.push("--match-filters".to_string());
-            args.push("duration<?3600&duration>?30".to_string());
+            optional.push("--match-filters".to_string());
+            optional.push("duration<?3600&duration>?30".to_string());
         }
         if opts.safe_search == Some(true) {
-            args.push("--age-limit".to_string());
-            args.push("21".to_string());
+            optional.push("--age-limit".to_string());
+            optional.push("21".to_string());
         }
     }
-    args.push(target);
 
-    let mut cmd = Command::new("yt-dlp");
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    for arg in &args {
-        cmd.arg(arg);
+    let mut output = run_ytdlp(&optional, &target).await?;
+    // Optional flags vary by yt-dlp build; retry on base args rather than
+    // failing the whole search when one is rejected.
+    if !output.status.success() && !optional.is_empty() {
+        output = run_ytdlp(&[], &target).await?;
     }
-    let output = cmd
-        .output()
-        .await
-        .map_err(|e| format!("Failed to execute yt-dlp: {}", e))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -434,4 +436,20 @@ pub async fn search_query(
     }
 
     Ok(tracks)
+}
+
+async fn run_ytdlp(extra: &[String], target: &str) -> Result<std::process::Output, String> {
+    let mut cmd = Command::new("yt-dlp");
+    cmd.creation_flags(CREATE_NO_WINDOW)
+        .arg("--flat-playlist")
+        .arg("--dump-json")
+        .arg("--no-warnings")
+        .arg("--ignore-errors");
+    for arg in extra {
+        cmd.arg(arg);
+    }
+    cmd.arg(target);
+    cmd.output()
+        .await
+        .map_err(|e| format!("Failed to execute yt-dlp: {}", e))
 }

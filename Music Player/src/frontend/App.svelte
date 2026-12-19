@@ -127,7 +127,7 @@
   <!-- Main Navigation Sidebar / Bar -->
   <nav class="app-nav">
     <div class="nav-brand">
-      <span class="brand-icon">🎵</span>
+      <img src="/logo.png" alt="Music Player logo" class="brand-icon" />
       <span class="brand-title">Tauri Player</span>
     </div>
 
@@ -211,7 +211,7 @@
         {#if $currentTrack?.artwork}
           <img src={$currentTrack.artwork} alt="" />
         {:else}
-          <span>🎵</span>
+          <img src="/logo.png" alt="" class="mini-logo" />
         {/if}
       </div>
       <div class="mini-info">
@@ -293,7 +293,10 @@
   }
 
   .brand-icon {
-    font-size: 1.5rem;
+    width: 1.75rem;
+    height: 1.75rem;
+    object-fit: contain;
+    border-radius: 6px;
   }
 
   .brand-title {
@@ -419,6 +422,10 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  .mini-artwork img.mini-logo {
+    object-fit: contain;
   }
 
   .mini-info {

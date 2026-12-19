@@ -107,7 +107,7 @@
     </button>
     <button
       on:click={playPause}
-      class="w-9 h-9 rounded-full bg-[var(--accent,#67e8f9)] text-[var(--bg-primary)] flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-lg"
+      class="w-9 h-9 rounded-full bg-[var(--accent,#67e8f9)] text-[var(--bg-primary,#0a0e14)] flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-lg"
     >
       {#if $isPlaying}
         <svg class="w-5 h-5 block" viewBox="0 0 24 24" fill="currentColor">

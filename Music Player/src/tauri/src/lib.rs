@@ -51,6 +51,8 @@ pub fn run() {
             commands::library::get_song,
             commands::library::import_files,
             commands::library::get_song_artwork,
+            commands::library::backfill_unknown_artists,
+            commands::library::export_to_folder,
             // Tray / mini panel
             commands::tray::toggle_mini_panel,
             commands::tray::hide_mini_panel,

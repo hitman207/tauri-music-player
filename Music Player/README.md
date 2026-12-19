@@ -1,6 +1,6 @@
 # Tauri Music Player
 
-A fast desktop music player built with **Rust, Tauri 2, and Svelte** — YouTube/SoundCloud downloads, instant 15-second previews, Spotify-style playlists with mosaic covers, a system-tray mini-player, and 9 themes.
+A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-source search, instant 15-second previews, Spotify-style playlists with mosaic covers, a system-tray mini-player, and 9 themes.
 
 ![Player](screenshots/player.png)
 
@@ -19,22 +19,29 @@ A fast desktop music player built with **Rust, Tauri 2, and Svelte** — YouTube
 
 ### Search & Preview
 
-- Search **YouTube** and **SoundCloud** from one tab, with cover thumbnails on every result
+- Search **YouTube**, **SoundCloud**, **Bilibili**, and **Niconico** from source tabs, with cover thumbnails on every result
+- **Advanced query field** for any yt-dlp search prefix (e.g. `ytsearch20:lofi`), collapsible so it stays out of the way
+- **Filters:** length (any / <3 min / 3–10 min / >10 min), result count (10/20/30), and sort by relevance, upload date, views, title, or length
+- **Search settings** in Settings → Search: language, region, uploaded-after date, safe search, and music-only filters (best-effort — some sites ignore them)
 - **Recommended for you** on the idle Search tab — trending songs and popular cover versions, with covers
 - **Click any result to preview 15 seconds** of it before downloading
-  - Snippets are fetched with yt-dlp's section download, **cached per song**, and **prefetched on hover** — repeat previews start instantly
+  - Snippets are fetched with yt-dlp's section download, **cached per song**, and **prefetched on hover/focus** — repeat previews start instantly
   - Previews never touch your library or play queue, and stop automatically at 15s
 
 ### Downloads
 
-- Download results to **MP3 (192K)** via yt-dlp, with embedded thumbnails and metadata
-- Files land in the app saves folder and appear in **Downloads** automatically
+- Download results to **MP3** via yt-dlp; quality tiers best/high/medium/low select the source and encoder quality
+- Tuned for speed: mp3-native sources are stream-copied instead of re-encoded, fragments download 8-at-a-time, and network stalls fail fast
+- Files land in the app saves folder and appear in **Downloads** automatically, with the real title/artist from yt-dlp stored in the library (legacy rows with "Unknown Artist" are repaired on library load)
 - Subprocesses spawn with `CREATE_NO_WINDOW` — no terminal windows flashing while you browse, search, or download
+- **Export** a playlist or selection to a folder you choose — the app copies the audio files and writes a playlist JSON, with collision-safe names and a confirmation of where they went
 
 ### Player & Tray
 
 - **Instant seeking** — packet-level seeking through symphonia (no re-decoding from the start of the file)
 - Cover art in the Player view, the footer bar, and the tray panel (embedded art is extracted lazily per track)
+- The global bottom bar shows now-playing info in every view; transport controls and progress appear in Library/Search and stay hidden in the Player view (full controls live in the Player itself)
+- Default volume is 50%
 - **Close hides to the system tray** instead of quitting — playback keeps going
   - **Left-click the tray icon** to toggle a small mini-player panel (cover, title, prev/play/next, seek, volume, open-app and settings shortcuts)
   - **Right-click menu:** Open Music Player · Play/Pause · Quit
@@ -45,6 +52,7 @@ A fast desktop music player built with **Rust, Tauri 2, and Svelte** — YouTube
 - **9 themes:** zen (default), retro, classic, dark, light, ocean, neon, forest, gold
 - **Density presets** in Settings → Appearance: Compact / Comfortable (default) / Spacious
 - **UI Scale slider** (90–125%) with live preview; Cancel reverts, Save persists
+- **Search** tab: language, region, uploaded-after date, safe search, and music-only filters
 
 ## Screenshots
 
@@ -110,9 +118,10 @@ Playlists, theme, density, and UI scale are stored in the WebView's local storag
 ## Project Structure
 
 ```text
-tauri-music-player/
+Music Player/
 ├── screenshots/            # README images
 ├── docs/                   # design specs
+├── public/                 # src/frontend/public — app logo + themes
 └── src/
     ├── frontend/           # Svelte UI
     │   ├── components/     # Library, Player, Search, Settings, tray panel

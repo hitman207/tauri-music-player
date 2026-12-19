@@ -47,11 +47,16 @@
       }
       case 'ArrowRight':
         if (e.shiftKey) {
+          // App.svelte has no Shift guard, so stop its plain-arrow handler too.
+          e.preventDefault();
+          e.stopImmediatePropagation();
           nextTrack();
         }
         break;
       case 'ArrowLeft':
         if (e.shiftKey) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
           previousTrack();
         }
         break;
@@ -243,12 +248,12 @@
       class="progress-bar"
       class:seeking={$isSeeking}
       role="slider"
-      aria-label="Playback position"
+      aria-label="Seek"
       aria-valuemin="0"
       aria-valuemax="100"
       aria-valuenow={$progress}
       aria-valuetext="{$formattedCurrentTime} of {$formattedDuration}"
-      tabIndex={0}
+      tabindex="0"
       on:mousedown={handleProgressMouseDown}
       on:touchstart={handleProgressTouchStart}
       on:keydown={(e) => {
@@ -433,12 +438,12 @@
     <div
       class="volume-bar"
       role="slider"
-      aria-label="Volume level"
+      aria-label="Volume"
       aria-valuemin="0"
       aria-valuemax="100"
       aria-valuenow={$volume}
       aria-valuetext="{$volume}%"
-      tabIndex={0}
+      tabindex="0"
       on:click={handleVolumeClick}
       on:mousedown={handleVolumeMouseDown}
       on:touchstart={handleVolumeTouchStart}

@@ -149,7 +149,7 @@
     <!-- Header -->
     <div class="flex items-center justify-between p-6 border-b border-[var(--border-color,#1e293b)]">
       <div class="flex items-center gap-3">
-        <div class="p-2 rounded-lg bg-[var(--accent-faint)] text-[var(--accent)]">
+        <div class="p-2 rounded-lg bg-[var(--accent-faint)] text-[var(--accent-color)]">
           <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M12.22 2h-.44a2 2 0 0 0-2 2a2 2 0 0 1-2 2a2 2 0 0 0-2 2a2 2 0 0 1-2 2a2 2 0 0 0-2 2v.44a2 2 0 0 0 2 2a2 2 0 0 1 2 2a2 2 0 0 0 2 2a2 2 0 0 1 2 2a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2a2 2 0 0 1 2-2a2 2 0 0 0 2-2a2 2 0 0 1 2-2a2 2 0 0 0 2-2v-.44a2 2 0 0 0-2-2a2 2 0 0 1-2-2a2 2 0 0 0-2-2a2 2 0 0 1-2-2a2 2 0 0 0-2-2z" />
             <circle cx="12" cy="12" r="3" />
@@ -247,14 +247,14 @@
               <label class="block text-sm font-semibold mb-3 opacity-80">Playback Engine</label>
               <div class="flex gap-4">
                 <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
-                  <input type="radio" bind:group={localPlaybackEngine} value="rodio" class="accent-[var(--accent)] w-4 h-4" />
+                  <input type="radio" bind:group={localPlaybackEngine} value="rodio" class="accent-[var(--accent-color)] w-4 h-4" />
                   <div>
                     <span class="block text-sm font-bold">Rodio (Recommended)</span>
                     <span class="block text-[10px] opacity-60">Stable, cross-platform audio engine.</span>
                   </div>
                 </label>
                 <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
-                  <input type="radio" bind:group={localPlaybackEngine} value="cpal" class="accent-[var(--accent)] w-4 h-4" />
+                  <input type="radio" bind:group={localPlaybackEngine} value="cpal" class="accent-[var(--accent-color)] w-4 h-4" />
                   <div>
                     <span class="block text-sm font-bold">CPAL (Experimental)</span>
                     <span class="block text-[10px] opacity-60">Lower latency, direct hardware access.</span>
@@ -316,21 +316,21 @@
               <label class="block text-sm font-semibold mb-3 opacity-80">Density</label>
               <div class="flex flex-col gap-3">
                 <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
-                  <input type="radio" bind:group={localDensity} value="compact" on:change={() => applyAppearance(localDensity, localUiScale)} class="accent-[var(--accent)] w-4 h-4" />
+                  <input type="radio" bind:group={localDensity} value="compact" on:change={() => applyAppearance(localDensity, localUiScale)} class="accent-[var(--accent-color)] w-4 h-4" />
                   <div>
                     <span class="block text-sm font-bold">Compact</span>
                     <span class="block text-[10px] opacity-60">More songs on screen (original sizing)</span>
                   </div>
                 </label>
                 <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
-                  <input type="radio" bind:group={localDensity} value="comfortable" on:change={() => applyAppearance(localDensity, localUiScale)} class="accent-[var(--accent)] w-4 h-4" />
+                  <input type="radio" bind:group={localDensity} value="comfortable" on:change={() => applyAppearance(localDensity, localUiScale)} class="accent-[var(--accent-color)] w-4 h-4" />
                   <div>
                     <span class="block text-sm font-bold">Comfortable</span>
                     <span class="block text-[10px] opacity-60">Roomier rows and controls (default)</span>
                   </div>
                 </label>
                 <label class="flex-1 flex items-center gap-3 p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-color)] transition-all">
-                  <input type="radio" bind:group={localDensity} value="spacious" on:change={() => applyAppearance(localDensity, localUiScale)} class="accent-[var(--accent)] w-4 h-4" />
+                  <input type="radio" bind:group={localDensity} value="spacious" on:change={() => applyAppearance(localDensity, localUiScale)} class="accent-[var(--accent-color)] w-4 h-4" />
                   <div>
                     <span class="block text-sm font-bold">Spacious</span>
                     <span class="block text-[10px] opacity-60">Largest targets, fewer per screen</span>
@@ -342,7 +342,7 @@
             <div>
               <label class="block text-sm font-semibold mb-3 opacity-80">UI Scale</label>
               <div class="flex items-center gap-3">
-                <input type="range" min="90" max="125" step="5" bind:value={localUiScale} on:input={() => applyAppearance(localDensity, localUiScale)} class="flex-1 accent-[var(--accent)]" />
+                <input type="range" min="90" max="125" step="5" bind:value={localUiScale} on:input={() => applyAppearance(localDensity, localUiScale)} class="flex-1 accent-[var(--accent-color)]" />
                 <span class="text-sm font-medium w-12 text-right">{localUiScale}%</span>
               </div>
               <p class="mt-1 text-[10px] opacity-50">100% is the default size. Applies immediately.</p>
@@ -360,7 +360,7 @@
                   </div>
                   <span class="text-sm font-medium">YouTube Music</span>
                 </div>
-                <input type="checkbox" bind:checked={localSearchSources.youtube} class="w-5 h-5 accent-[var(--accent)]" />
+                <input type="checkbox" bind:checked={localSearchSources.youtube} class="w-5 h-5 accent-[var(--accent-color)]" />
               </label>
 
               <label class="flex items-center justify-between p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
@@ -370,12 +370,12 @@
                   </div>
                   <span class="text-sm font-medium">SoundCloud</span>
                 </div>
-                <input type="checkbox" bind:checked={localSearchSources.soundcloud} class="w-5 h-5 accent-[var(--accent)]" />
+                <input type="checkbox" bind:checked={localSearchSources.soundcloud} class="w-5 h-5 accent-[var(--accent-color)]" />
               </label>
 
               <label class="flex items-center justify-between p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
                 <div class="flex items-center gap-3">
-                  <div class="w-8 h-8 bg-[var(--accent-faint)] text-[var(--accent)] rounded flex items-center justify-center">
+                  <div class="w-8 h-8 bg-[var(--accent-faint)] text-[var(--accent-color)] rounded flex items-center justify-center">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
                       <polyline points="9 22 9 12 15 12 15 22" />
@@ -383,7 +383,7 @@
                   </div>
                   <span class="text-sm font-medium">Local Library</span>
                 </div>
-                <input type="checkbox" bind:checked={localSearchSources.local} class="w-5 h-5 accent-[var(--accent)]" />
+                <input type="checkbox" bind:checked={localSearchSources.local} class="w-5 h-5 accent-[var(--accent-color)]" />
               </label>
             </div>
           </div>
@@ -406,11 +406,11 @@
             </div>
             <label class="flex items-center justify-between p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
               <span class="text-sm font-medium">Restrict to age-appropriate results</span>
-              <input type="checkbox" bind:checked={localSearchSafeSearch} class="w-5 h-5 accent-[var(--accent)]" />
+              <input type="checkbox" bind:checked={localSearchSafeSearch} class="w-5 h-5 accent-[var(--accent-color)]" />
             </label>
             <label class="flex items-center justify-between p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
               <span class="text-sm font-medium">Music results only (length filter)</span>
-              <input type="checkbox" bind:checked={localSearchMusicOnly} class="w-5 h-5 accent-[var(--accent)]" />
+              <input type="checkbox" bind:checked={localSearchMusicOnly} class="w-5 h-5 accent-[var(--accent-color)]" />
             </label>
           </div>
         {/if}
