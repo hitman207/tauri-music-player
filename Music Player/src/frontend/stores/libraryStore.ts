@@ -7,7 +7,7 @@ import { setCurrentAndPlay, currentTrack, activeTab, skipRequest, endOfTrack, re
    Types
    ────────────────────────────────────────────────────────── */
 
-export type TrackSource = 'youtube' | 'soundcloud' | 'local';
+export type TrackSource = 'youtube' | 'soundcloud' | 'bilibili' | 'niconico' | 'local';
 export type TimeFilter = 'all' | 'recently-added' | 'recently-played';
 export type SourceFilter = 'all' | TrackSource;
 export type SidebarSection = 'downloads' | 'favorites' | 'playlists' | 'settings';

@@ -135,6 +135,19 @@
     viewCount?: number | null;
   }
 
+  function toAudioSource(value: string): AudioSource {
+    switch (value) {
+      case 'youtube':
+      case 'soundcloud':
+      case 'bilibili':
+      case 'niconico':
+      case 'local':
+        return value;
+      default:
+        return 'youtube';
+    }
+  }
+
   function trackToSearchResult(t: BackendTrack, source: AudioSource): SearchResult {
     return {
       id: t.id,
@@ -143,7 +156,7 @@
       thumbnailUrl: t.thumbnail ?? '',
       duration: t.duration ?? 0,
       views: t.viewCount ?? 0,
-      source: (t.source === 'soundcloud' ? 'soundcloud' : 'youtube') as AudioSource,
+      source: toAudioSource(t.source),
       url: t.url,
       uploadedAt: t.uploadDate ?? '',
       fileSize: 0,
@@ -181,7 +194,7 @@
     try {
       if (advanced) {
         // Accept yt-dlp search prefixes; plain text defaults to YouTube search.
-        const match = advanced.match(/^(ytsearchdate|ytsearch|scsearch)\d*:(.*)$/i);
+        const match = advanced.match(/^(ytsearchdate|ytsearch|scsearch|bilisearch|nicosearchdate|nicosearch)\d*:(.*)$/i);
         const command = match ? match[1].toLowerCase() : 'ytsearch';
         const rawQuery = (match ? match[2] : advanced).trim();
         if (!rawQuery) throw new Error('Enter a search term after the prefix.');
@@ -259,7 +272,11 @@
     searchError = '';
     hasSearched = false;
   }
-  function setSource(s: AudioSource): void { activeSource.set(s); }
+  function setSource(s: AudioSource): void {
+    const changed = s !== $activeSource;
+    activeSource.set(s);
+    if (changed && hasSearched && $searchQuery.trim()) void handleSearch();
+  }
   function setViewMode(m: ViewMode): void { viewMode.set(m); }
   function setSortOption(o: SortOption): void { sortOption.set(o); }
   function setQuality(l: QualityLevel): void { qualityLevel.set(l); localStorage.setItem('searchview_quality', l); }
@@ -554,7 +571,7 @@
       class="advanced-query-input"
       aria-label="Advanced yt-dlp query"
     />
-    <span class="advanced-hint">Any yt-dlp search prefix (ytsearch, scsearch, bilisearch, nicosearch, …)</span>
+    <span class="advanced-hint">Any yt-dlp search prefix (ytsearch, ytsearchdate, scsearch, bilisearch, nicosearch, nicosearchdate)</span>
   </div>
 {/if}
 

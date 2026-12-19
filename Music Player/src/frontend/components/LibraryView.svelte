@@ -1825,6 +1825,16 @@
     color: #0b2213;
   }
 
+  .badge-bilibili {
+    background: color-mix(in srgb, var(--accent-color) 85%, var(--panel-bg));
+    color: var(--text-color);
+  }
+
+  .badge-niconico {
+    background: color-mix(in srgb, var(--accent-color) 50%, var(--panel-bg));
+    color: var(--text-color);
+  }
+
   /* ── Hover row actions ────────────────────────────────── */
   .actions {
     display: flex;

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-export type SongSource = 'youtube' | 'soundcloud' | 'local';
+export type SongSource = 'youtube' | 'soundcloud' | 'bilibili' | 'niconico' | 'local';
 
 /** Song as returned by the Rust backend (serde camelCase). */
 export interface Song {
