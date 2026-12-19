@@ -26,6 +26,7 @@ pub fn run() {
             // Search
             commands::search::search,
             commands::search::search_soundcloud,
+            commands::search::search_query,
             // Download
             commands::download::download,
             commands::download::cancel_download,

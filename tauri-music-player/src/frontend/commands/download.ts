@@ -7,8 +7,14 @@ import { invoke } from '@tauri-apps/api/core';
  * @param quality audio quality ('best' | 'high' | 'medium')
  * @returns backend download id
  */
-export async function download(url: string, path: string, quality: string): Promise<string> {
-  return await invoke<string>('download', { url, path, quality });
+export async function download(
+  url: string,
+  path: string,
+  quality: string,
+  title?: string | null,
+  artist?: string | null
+): Promise<string> {
+  return await invoke<string>('download', { url, path, quality, title: title ?? null, artist: artist ?? null });
 }
 
 export async function previewTrack(url: string): Promise<string> {

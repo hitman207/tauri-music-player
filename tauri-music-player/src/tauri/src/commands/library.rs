@@ -158,6 +158,80 @@ pub async fn add_file_to_library(pool: &Pool<Sqlite>, path: &Path) -> Result<Son
     extract_metadata(path, pool).await
 }
 
+/// Like [`add_file_to_library`], but applies title/artist overrides gathered
+/// from yt-dlp's own metadata. Downloaded files carry no embedded tags (we
+/// skip `--add-metadata` for speed), so `read_audio_metadata` falls back to
+/// the filename for the title and to `"Unknown Artist"` for the artist. When
+/// that happens we substitute the real values supplied by the caller before
+/// inserting the row. Existing `add_file_to_library` callers are unaffected.
+pub async fn add_file_to_library_with_meta(
+    pool: &Pool<Sqlite>,
+    path: &Path,
+    title_opt: Option<String>,
+    artist_opt: Option<String>,
+) -> Result<Song, String> {
+    // Re-read the file's tags/stream info; this also gives us duration and
+    // artwork exactly as the normal import path does.
+    let (extracted_title, extracted_artist, duration, artwork) = read_audio_metadata(path).await?;
+
+    // Use a provided value only when the extracted one is missing/unknown.
+    fn apply_override(extracted: &str, provided: Option<&String>) -> String {
+        let trimmed = extracted.trim();
+        let is_missing = trimmed.is_empty() || trimmed == "Unknown" || trimmed == "Unknown Artist";
+        if is_missing {
+            if let Some(value) = provided {
+                let value = value.trim();
+                if !value.is_empty() {
+                    return value.to_string();
+                }
+            }
+        }
+        extracted.to_string()
+    }
+
+    let title = apply_override(&extracted_title, title_opt.as_ref());
+    let artist = apply_override(&extracted_artist, artist_opt.as_ref());
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let source = TrackSource::Local;
+
+    let song = Song {
+        id: id.clone(),
+        title,
+        artist,
+        path: path.to_string_lossy().to_string(),
+        duration,
+        source,
+        downloaded_at: Some(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+                .to_string(),
+        ),
+        artwork,
+    };
+
+    sqlx::query(
+        r#"
+        INSERT OR REPLACE INTO songs (id, title, artist, path, duration, source, downloaded_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        "#
+    )
+    .bind(&song.id)
+    .bind(&song.title)
+    .bind(&song.artist)
+    .bind(&song.path)
+    .bind(song.duration.map(|d| d as i64))
+    .bind(format!("{:?}", song.source).to_lowercase())
+    .bind(&song.downloaded_at)
+    .execute(pool)
+    .await
+    .map_err(|e| format!("Database error: {}", e))?;
+
+    Ok(song)
+}
+
 async fn extract_metadata(path: &Path, pool: &Pool<Sqlite>) -> Result<Song, String> {
     // Try to read from database first
     if let Ok(Some(song)) = get_song_from_db(pool, path).await {

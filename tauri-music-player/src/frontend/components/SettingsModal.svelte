@@ -9,6 +9,11 @@
     audioQuality,
     densityPreset,
     uiScale,
+    searchLanguage,
+    searchRegion,
+    searchSafeSearch,
+    searchDateAfter,
+    searchMusicOnly,
     saveSettings,
     type Theme
   } from '../stores/playerStore';
@@ -18,7 +23,7 @@
   import { loadTheme } from '../lib/theme';
   import { applyAppearance, type DensityPreset } from '../lib/appearance';
 
-  let currentTab: 'general' | 'playback' | 'appearance' | 'sources' = 'general';
+  let currentTab: 'general' | 'playback' | 'appearance' | 'sources' | 'search' = 'general';
 
   // Local state for editing before saving
   let localMusicFolder = '';
@@ -29,6 +34,11 @@
   let localTheme: Theme = 'zen';
   let localDensity: DensityPreset = 'comfortable';
   let localUiScale = 100;
+  let localSearchLanguage = '';
+  let localSearchRegion = '';
+  let localSearchSafeSearch = false;
+  let localSearchDateAfter = '';
+  let localSearchMusicOnly = false;
 
   onMount(() => {
     // Initialize local state from stores
@@ -40,6 +50,11 @@
     currentTheme.subscribe(v => localTheme = v)();
     densityPreset.subscribe(v => localDensity = v)();
     uiScale.subscribe(v => localUiScale = v)();
+    searchLanguage.subscribe(v => localSearchLanguage = v)();
+    searchRegion.subscribe(v => localSearchRegion = v)();
+    searchSafeSearch.subscribe(v => localSearchSafeSearch = v)();
+    searchDateAfter.subscribe(v => localSearchDateAfter = v)();
+    searchMusicOnly.subscribe(v => localSearchMusicOnly = v)();
   });
 
   const themes: { id: Theme; label: string; colors: string[] }[] = [
@@ -85,7 +100,12 @@
       searchSources: localSearchSources,
       audioQuality: localAudioQuality,
       densityPreset: localDensity,
-      uiScale: localUiScale
+      uiScale: localUiScale,
+      searchLanguage: localSearchLanguage,
+      searchRegion: localSearchRegion,
+      searchSafeSearch: localSearchSafeSearch,
+      searchDateAfter: localSearchDateAfter,
+      searchMusicOnly: localSearchMusicOnly
     });
     // Persist + load the theme stylesheet (shared util) and sync the store
     loadTheme(localTheme);
@@ -102,6 +122,11 @@
     localTheme = 'zen';
     localDensity = 'comfortable';
     localUiScale = 100;
+    localSearchLanguage = '';
+    localSearchRegion = '';
+    localSearchSafeSearch = false;
+    localSearchDateAfter = '';
+    localSearchMusicOnly = false;
     applyAppearance(localDensity, localUiScale);
   }
 
@@ -166,6 +191,12 @@
           class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'sources' ? 'bg-[var(--accent-color)] text-[var(--bg-color)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
         >
           Sources
+        </button>
+        <button
+          on:click={() => currentTab = 'search'}
+          class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm transition-all {currentTab === 'search' ? 'bg-[var(--accent-color)] text-[var(--bg-color)] font-bold shadow-md' : 'hover:bg-[var(--accent-faint)]'}"
+        >
+          Search
         </button>
       </div>
 
@@ -355,6 +386,32 @@
                 <input type="checkbox" bind:checked={localSearchSources.local} class="w-5 h-5 accent-[var(--accent)]" />
               </label>
             </div>
+          </div>
+        {:else if currentTab === 'search'}
+          <div class="space-y-4" in:fade>
+            <label class="block text-sm font-semibold opacity-80">Advanced Search Options</label>
+            <p class="text-xs opacity-50 -mt-2">These tune the yt-dlp query when you search. Best-effort — some sites ignore them.</p>
+
+            <div>
+              <label class="block text-sm font-medium mb-1 opacity-80">Search language (e.g. en, es)</label>
+              <input type="text" bind:value={localSearchLanguage} placeholder="en" class="w-full bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-lg px-4 py-2 text-sm focus:border-[var(--accent-color)] outline-none" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1 opacity-80">Region code (e.g. US, GB)</label>
+              <input type="text" bind:value={localSearchRegion} placeholder="US" class="w-full bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-lg px-4 py-2 text-sm focus:border-[var(--accent-color)] outline-none" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1 opacity-80">Uploaded after (YYYYMMDD)</label>
+              <input type="text" bind:value={localSearchDateAfter} placeholder="20200101" class="w-full bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-lg px-4 py-2 text-sm focus:border-[var(--accent-color)] outline-none" />
+            </div>
+            <label class="flex items-center justify-between p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
+              <span class="text-sm font-medium">Restrict to age-appropriate results</span>
+              <input type="checkbox" bind:checked={localSearchSafeSearch} class="w-5 h-5 accent-[var(--accent)]" />
+            </label>
+            <label class="flex items-center justify-between p-4 bg-[var(--bg-color)] border border-[var(--border-color,#1e293b)] rounded-xl cursor-pointer hover:border-[var(--accent-faint)] transition-all">
+              <span class="text-sm font-medium">Music results only (length filter)</span>
+              <input type="checkbox" bind:checked={localSearchMusicOnly} class="w-5 h-5 accent-[var(--accent)]" />
+            </label>
           </div>
         {/if}
       </div>

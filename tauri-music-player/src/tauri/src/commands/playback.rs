@@ -344,12 +344,13 @@ impl PlaybackEngine {
         
         let sink = Sink::try_new(&stream_handle)
             .map_err(|e| format!("Failed to create audio sink: {}", e))?;
+        sink.set_volume(0.5);
         
         let state = Arc::new(Mutex::new(PlaybackState {
             playing: false,
             position: 0,
             duration: 0,
-            volume: 1.0,
+            volume: 0.5,
             current_path: None,
         }));
         
@@ -360,7 +361,7 @@ impl PlaybackEngine {
             start_time: None,
             paused_duration: Duration::ZERO,
             current_file: None,
-            volume: 1.0,
+            volume: 0.5,
         })
     }
     

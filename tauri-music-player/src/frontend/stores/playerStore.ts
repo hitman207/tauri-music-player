@@ -25,7 +25,7 @@ export type Theme = 'retro' | 'classic' | 'zen' | 'dark' | 'light' | 'ocean' | '
 export const currentTheme = writable<Theme>('zen');
 export const currentTrack = writable<Track | null>(null);
 export const isPlaying = writable(false);
-export const volume = writable(80);
+export const volume = writable(50);
 export const currentTime = writable(0);
 export const duration = writable(0);
 export const shuffle = writable(false);
@@ -52,6 +52,11 @@ export const searchSources = writable<{ youtube: boolean; soundcloud: boolean; l
   JSON.parse(localStorage.getItem('search_sources') || JSON.stringify({ youtube: true, soundcloud: true, local: true }))
 );
 export const audioQuality = writable<'low' | 'normal' | 'high' | 'lossless'>((localStorage.getItem('audio_quality') as 'low' | 'normal' | 'high' | 'lossless') || 'high');
+export const searchLanguage = writable<string>(localStorage.getItem('search_language') || '');
+export const searchRegion = writable<string>(localStorage.getItem('search_region') || '');
+export const searchSafeSearch = writable<boolean>(localStorage.getItem('search_safe_search') === 'true');
+export const searchDateAfter = writable<string>(localStorage.getItem('search_date_after') || '');
+export const searchMusicOnly = writable<boolean>(localStorage.getItem('search_music_only') === 'true');
 export const densityPreset = writable<DensityPreset>(readDensityPreset());
 export const uiScale = writable<number>(readUiScale());
 
@@ -82,6 +87,11 @@ export function saveSettings(settings: {
   audioQuality?: 'low' | 'normal' | 'high' | 'lossless';
   densityPreset?: DensityPreset;
   uiScale?: number;
+  searchLanguage?: string;
+  searchRegion?: string;
+  searchSafeSearch?: boolean;
+  searchDateAfter?: string;
+  searchMusicOnly?: boolean;
 }) {
   if (settings.musicFolder !== undefined) {
     musicFolder.set(settings.musicFolder);
@@ -112,6 +122,26 @@ export function saveSettings(settings: {
     uiScale.set(s);
     localStorage.setItem('ui_scale', String(s));
   }
+  if (settings.searchLanguage !== undefined) {
+    searchLanguage.set(settings.searchLanguage);
+    localStorage.setItem('search_language', settings.searchLanguage);
+  }
+  if (settings.searchRegion !== undefined) {
+    searchRegion.set(settings.searchRegion);
+    localStorage.setItem('search_region', settings.searchRegion);
+  }
+  if (settings.searchSafeSearch !== undefined) {
+    searchSafeSearch.set(settings.searchSafeSearch);
+    localStorage.setItem('search_safe_search', String(settings.searchSafeSearch));
+  }
+  if (settings.searchDateAfter !== undefined) {
+    searchDateAfter.set(settings.searchDateAfter);
+    localStorage.setItem('search_date_after', settings.searchDateAfter);
+  }
+  if (settings.searchMusicOnly !== undefined) {
+    searchMusicOnly.set(settings.searchMusicOnly);
+    localStorage.setItem('search_music_only', String(settings.searchMusicOnly));
+  }
 }
 
 export function resetSettings() {
@@ -130,6 +160,17 @@ export function resetSettings() {
   localStorage.setItem('audio_quality', 'high');
   localStorage.setItem('ui_density', 'comfortable');
   localStorage.setItem('ui_scale', '100');
+  searchLanguage.set('');
+  searchRegion.set('');
+  searchSafeSearch.set(false);
+  searchDateAfter.set('');
+  searchMusicOnly.set(false);
+
+  localStorage.setItem('search_language', '');
+  localStorage.setItem('search_region', '');
+  localStorage.setItem('search_safe_search', 'false');
+  localStorage.setItem('search_date_after', '');
+  localStorage.setItem('search_music_only', 'false');
 }
 
 export const playerStore = derived(
@@ -329,7 +370,7 @@ export function setVolume(vol: number) {
 }
 
 export function toggleMute() {
-  setVolume(get(volume) === 0 ? 80 : 0);
+  setVolume(get(volume) === 0 ? 50 : 0);
 }
 
 export function toggleShuffle() {

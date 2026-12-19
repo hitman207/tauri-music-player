@@ -1,14 +1,18 @@
-use crate::commands::library::{add_file_to_library, LibraryDb};
+use crate::commands::library::{add_file_to_library_with_meta, LibraryDb};
 use crate::models::{DownloadProgress, DownloadStatus};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Download DASH/HLS fragments in parallel — the single biggest speed win.
+const CONCURRENT_FRAGMENTS: &str = "8";
+/// Cap on retained stderr text for error reporting (bytes).
+const STDERR_TAIL_BYTES: usize = 4096;
 
 type DownloadManager = Arc<StdMutex<HashMap<String, DownloadData>>>;
 
@@ -39,6 +43,12 @@ pub async fn download(
     url: String,
     path: String,
     quality: String,
+    // Optional metadata captured from yt-dlp before the download. Downloaded
+    // files have no embedded tags, so these supply the real title/artist.
+    // They are Option so the existing 3-arg invoke (url/path/quality) keeps
+    // working — Tauri maps invoke args by name, missing ones become None.
+    title: Option<String>,
+    artist: Option<String>,
     app: AppHandle,
     manager: State<'_, DownloadManager>,
     db: State<'_, LibraryDb>,
@@ -78,14 +88,16 @@ pub async fn download(
         .unwrap_or_default()
         .as_nanos() as i64;
     
-    let quality_format = match quality.as_str() {
-        "best" => "bestaudio/best",
-        "high" => "bestaudio[ext=m4a]/bestaudio/best",
-        "medium" => "bestaudio[ext=mp3]/bestaudio/best",
-        "low" => "worstaudio/worst",
-        _ => "bestaudio/best",
+    // Prefer sources that are already mp3: extraction becomes a stream copy
+    // instead of a full decode + LAME re-encode, which is the biggest speed win.
+    let (quality_format, audio_quality) = match quality.as_str() {
+        "best" => ("bestaudio[ext=mp3]/bestaudio/best", "2"),
+        "high" => ("bestaudio[ext=mp3]/bestaudio/best", "4"),
+        "medium" => ("bestaudio[ext=mp3]/bestaudio/best", "6"),
+        "low" => ("worstaudio[ext=mp3]/worstaudio/worst", "8"),
+        _ => ("bestaudio[ext=mp3]/bestaudio/best", "2"),
     };
-    
+
     let output_template = format!("{}/%(title)s.%(ext)s", download_dir.display());
 
     let mut child = Command::new("yt-dlp").creation_flags(CREATE_NO_WINDOW)
@@ -94,9 +106,13 @@ pub async fn download(
             "-o", &output_template,
             "--extract-audio",
             "--audio-format", "mp3",
-            "--audio-quality", "192K",
-            "--embed-thumbnail",
-            "--add-metadata",
+            "--audio-quality", audio_quality,
+            // No --add-metadata: it forces an extra full-file ffmpeg pass.
+            // library.rs falls back to the filename when tags are absent.
+            "--concurrent-fragments", CONCURRENT_FRAGMENTS,
+            "--socket-timeout", "10",
+            "--retries", "2",
+            "--no-playlist",
             "--progress",
             "--newline",
             &url,
@@ -110,39 +126,80 @@ pub async fn download(
         Some(s) => s,
         None => return Err("Failed to capture stdout".to_string()),
     };
-    let mut stderr = match child.stderr.take() {
+    let stderr = match child.stderr.take() {
         Some(s) => s,
         None => return Err("Failed to capture stderr".to_string()),
     };
-    
+
     let app_progress = app.clone();
     let download_id_progress = download_id.clone();
     let manager_progress = manager.inner().clone();
     let manager_result = manager.inner().clone();
     let download_id_result = download_id.clone();
     let app_result = app.clone();
-    
-    // Spawn task to read stdout for progress updates
+
+    // yt-dlp writes [download] progress lines to STDERR, not stdout. Both
+    // streams are drained concurrently: a full stderr pipe that is only read
+    // after child.wait() blocks the process and leaves progress stuck at 0%.
+    let stderr_buf: Arc<StdMutex<String>> = Arc::new(StdMutex::new(String::new()));
+
+    fn apply_update(
+        update: DownloadProgress,
+        mgr: &DownloadManager,
+        id: &str,
+        app: &AppHandle,
+    ) {
+        let mut mgr = mgr.lock().unwrap();
+        if let Some(data) = mgr.get_mut(id) {
+            data.progress.progress = update.progress;
+            data.progress.status = update.status;
+            data.progress.speed = update.speed.clone();
+            data.progress.eta = update.eta.clone();
+            let _ = app.emit("download-progress", &data.progress);
+        }
+    }
+
+    let stdout_app = app_progress.clone();
+    let stdout_mgr = manager_progress.clone();
+    let stdout_id = download_id_progress.clone();
     let stdout_task = tokio::spawn(async move {
-        let reader = BufReader::new(stdout);
-        let mut lines = reader.lines();
-        
+        let mut lines = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = lines.next_line().await {
-            if let Some(progress_update) = parse_progress(&line) {
-                let mut mgr = manager_progress.lock().unwrap();
-                if let Some(data) = mgr.get_mut(&download_id_progress) {
-                    data.progress.progress = progress_update.progress;
-                    data.progress.status = progress_update.status;
-                    data.progress.speed = progress_update.speed.clone();
-                    data.progress.eta = progress_update.eta.clone();
-                    
-                    let _ = app_progress.emit("download-progress", &data.progress);
-                }
+            if let Some(update) = parse_progress(&line) {
+                apply_update(update, &stdout_mgr, &stdout_id, &stdout_app);
             }
         }
     });
-    
-    // Wait for completion
+
+    let stderr_app = app_progress.clone();
+    let stderr_mgr = manager_progress.clone();
+    let stderr_id = download_id_progress.clone();
+    let stderr_buf_task = stderr_buf.clone();
+    let stderr_task = tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            {
+                // Keep only a rolling tail — with --progress --newline a long
+                // download emits a line per second; never let this grow freely.
+                let mut buf = stderr_buf_task.lock().unwrap();
+                buf.push_str(&line);
+                buf.push('\n');
+                if buf.len() > STDERR_TAIL_BYTES {
+                    let start = buf.len() - STDERR_TAIL_BYTES;
+                    let mut cut = start;
+                    while cut < buf.len() && !buf.is_char_boundary(cut) {
+                        cut += 1;
+                    }
+                    *buf = buf[cut..].to_string();
+                }
+            }
+            if let Some(update) = parse_progress(&line) {
+                apply_update(update, &stderr_mgr, &stderr_id, &stderr_app);
+            }
+        }
+    });
+
+    // Wait for completion while both reader tasks keep the pipes drained.
     let status = match child.wait().await {
         Ok(s) => s,
         Err(e) => {
@@ -150,12 +207,11 @@ pub async fn download(
             std::process::ExitStatus::default()
         }
     };
-    
-    // Read stderr for error messages
-    use tokio::io::AsyncReadExt;
-    let mut stderr_bytes = Vec::new();
-    let _ = stderr.read_to_end(&mut stderr_bytes).await;
-    let stderr_str = String::from_utf8_lossy(&stderr_bytes);
+
+    // Readers finish once the child exits and the pipes reach EOF.
+    let _ = stdout_task.await;
+    let _ = stderr_task.await;
+    let stderr_str = stderr_buf.lock().unwrap().clone();
     
 
     // Find newly downloaded audio files (no await while holding the manager lock)
@@ -203,9 +259,6 @@ pub async fn download(
         }
     }
     
-    // Cancel the stdout reading task if still running
-    let _ = stdout_task.abort();
-    
     // Add downloaded files to library (after the manager lock is released).
     // Acquire the pool only here, after the terminal progress/complete
     // events above: a missing DB must not suppress those events or skip
@@ -218,8 +271,26 @@ pub async fn download(
         match pool_opt {
             Some(pool) => {
                 for file_path in new_files {
-                    if let Ok(song) = add_file_to_library(&pool, &file_path).await {
-                        let _ = app_result.emit("library-updated", &song);
+                    // Pass yt-dlp's real title/artist so the DB row is not
+                    // stuck with "Unknown Artist" from the untagged mp3.
+                    match add_file_to_library_with_meta(
+                        &pool,
+                        &file_path,
+                        title.clone(),
+                        artist.clone(),
+                    )
+                    .await
+                    {
+                        Ok(song) => {
+                            let _ = app_result.emit("library-updated", &song);
+                        }
+                        Err(e) => {
+                            eprintln!(
+                                "Failed to add downloaded file {}: {}",
+                                file_path.display(),
+                                e
+                            );
+                        }
                     }
                 }
             }
@@ -503,10 +574,13 @@ pub async fn preview_track(url: String) -> Result<String, String> {
         .args([
             "-f", "bestaudio/best",
             "--download-sections", download_sections,
-            "--extract-audio",
+            "-x",
             "--audio-format", "mp3",
-            "--audio-quality", "128K",
+            "--audio-quality", "0",
+            "--concurrent-fragments", CONCURRENT_FRAGMENTS,
             "-o", &output_template,
+            "--socket-timeout", "10",
+            "--retries", "2",
             "--no-warnings",
             "--no-playlist",
             &url,
@@ -522,13 +596,33 @@ pub async fn preview_track(url: String) -> Result<String, String> {
         }
     };
 
-    let mut stderr = match child.stderr.take() {
+    let stderr = match child.stderr.take() {
         Some(s) => s,
         None => {
             remove_preview_partials(&preview_dir, &tmp_stem);
             return Err("Failed to capture stderr".to_string());
         }
     };
+
+    // yt-dlp writes progress and errors to stderr. Drain it concurrently with
+    // child.wait(): reading a full pipe only after wait() blocks the child.
+    // Keep only the last ~500 chars for error reporting.
+    const STDERR_TAIL_CHARS: usize = 500;
+    let stderr_buf: Arc<StdMutex<String>> = Arc::new(StdMutex::new(String::new()));
+    let stderr_buf_task = stderr_buf.clone();
+    let stderr_task = tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let mut buf = stderr_buf_task.lock().unwrap();
+            buf.push_str(&line);
+            buf.push('\n');
+            let char_count = buf.chars().count();
+            if char_count > STDERR_TAIL_CHARS {
+                let skip = char_count - STDERR_TAIL_CHARS;
+                *buf = buf.chars().skip(skip).collect();
+            }
+        }
+    });
 
     let status = match tokio::time::timeout(
         Duration::from_secs(PREVIEW_TIMEOUT_SECS),
@@ -542,6 +636,7 @@ pub async fn preview_track(url: String) -> Result<String, String> {
             return Err(format!("yt-dlp process error: {}", e));
         }
         Err(_) => {
+            stderr_task.abort();
             let _ = child.kill().await;
             let _ = child.wait().await;
             remove_preview_partials(&preview_dir, &tmp_stem);
@@ -549,14 +644,13 @@ pub async fn preview_track(url: String) -> Result<String, String> {
         }
     };
 
-    let mut stderr_bytes = Vec::new();
-    let _ = stderr.read_to_end(&mut stderr_bytes).await;
-    let stderr_str = String::from_utf8_lossy(&stderr_bytes);
+    let _ = stderr_task.await;
+    let stderr_str = stderr_buf.lock().unwrap().clone();
     let tail = {
         let trimmed = stderr_str.trim();
         let char_count = trimmed.chars().count();
-        if char_count > 500 {
-            trimmed.chars().skip(char_count - 500).collect()
+        if char_count > STDERR_TAIL_CHARS {
+            trimmed.chars().skip(char_count - STDERR_TAIL_CHARS).collect()
         } else {
             trimmed.to_string()
         }
@@ -602,14 +696,22 @@ pub async fn preview_track(url: String) -> Result<String, String> {
 
 fn parse_progress(line: &str) -> Option<DownloadProgress> {
     // yt-dlp progress line format: [download]  50.0% of 10.00MiB at 1.00MiB/s ETA 00:05
-    if line.contains("[download]") && line.contains("%") {
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() >= 4 {
-            let progress_str = parts[1].trim_end_matches('%');
+    // Sits on stderr. Tokens after the percentage are optional and vary by
+    // version, so find the percentage token rather than using fixed indices.
+    if line.contains("[download]") {
+        if let Some(pct_token) = line.split_whitespace().find(|t| t.ends_with('%')) {
+            let progress_str = pct_token.trim_end_matches('%');
             if let Ok(progress) = progress_str.parse::<f32>() {
-                let speed = parts.get(5).map(|s| s.to_string());
-                let eta = parts.get(7).map(|s| s.to_string());
-                
+                let tokens: Vec<&str> = line.split_whitespace().collect();
+                let speed = tokens
+                    .iter()
+                    .find(|t| t.contains("/s"))
+                    .map(|s| s.to_string());
+                let eta = tokens
+                    .iter()
+                    .position(|t| *t == "ETA")
+                    .and_then(|i| tokens.get(i + 1))
+                    .map(|s| s.to_string());
                 return Some(DownloadProgress {
                     url: String::new(),
                     progress,
@@ -620,7 +722,7 @@ fn parse_progress(line: &str) -> Option<DownloadProgress> {
             }
         }
     }
-    
+
     // Check for processing status
     if line.contains("[ffmpeg]") || line.contains("[ExtractAudio]") {
         return Some(DownloadProgress {
@@ -631,6 +733,6 @@ fn parse_progress(line: &str) -> Option<DownloadProgress> {
             eta: None,
         });
     }
-    
+
     None
 }

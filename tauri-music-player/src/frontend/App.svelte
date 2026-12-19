@@ -37,6 +37,7 @@
   import SettingsModal from './components/SettingsModal.svelte';
   import { loadTheme } from './lib/theme';
   import { applyAppearance } from './lib/appearance';
+  import { truncateWords } from './lib/format';
 
   // Reactive state based on playerStore
   $: theme = $playerStore.theme || 'zen';
@@ -160,6 +161,15 @@
         <span class="icon">🔍</span>
         <span class="label">Search</span>
       </button>
+
+      <button
+        class="nav-btn mobile-settings-trigger"
+        on:click={() => isSettingsOpen.set(true)}
+        title="Settings"
+      >
+        <span class="icon">⚙️</span>
+        <span class="label">Settings</span>
+      </button>
     </div>
 
     <div class="nav-footer">
@@ -194,7 +204,7 @@
     {/key}
   </main>
 
-  <!-- Global Now Playing Bar at Bottom -->
+  <!-- Global Now Playing Bar at Bottom — always present; controls/progress hidden in Player view -->
   <footer class="now-playing-bar">
     <div class="song-preview">
       <div class="mini-artwork">
@@ -205,33 +215,35 @@
         {/if}
       </div>
       <div class="mini-info">
-        <span class="mini-title">{$currentTrack?.title || 'No Track Playing'}</span>
+        <span class="mini-title">{truncateWords($currentTrack?.title) || 'No Track Playing'}</span>
         <span class="mini-artist">{$currentTrack?.artist || 'Ready'}</span>
       </div>
     </div>
 
-    <div class="global-controls">
-      <button class="ctrl-sm" on:click={previousTrack} title="Previous track" aria-label="Previous track">⏮</button>
-      <button class="ctrl-sm play-btn-sm" on:click={playPause} title={$isPlaying ? 'Pause' : 'Play'}>
-        {$isPlaying ? '⏸' : '▶'}
-      </button>
-      <button class="ctrl-sm" on:click={nextTrack} title="Next track" aria-label="Next track">⏭</button>
-    </div>
-
-    <div class="global-progress-wrapper">
-      <span class="time-txt">{$formattedCurrentTime}</span>
-      <div
-        class="global-progress-bar"
-        on:click={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const percent = ((e.clientX - rect.left) / rect.width) * 100;
-          seek(percent);
-        }}
-      >
-        <div class="global-progress-fill" style="width: {$progress}%"></div>
+    {#if activeTabVal !== 'player'}
+      <div class="global-controls">
+        <button class="ctrl-sm" on:click={previousTrack} title="Previous track" aria-label="Previous track">⏮</button>
+        <button class="ctrl-sm play-btn-sm" on:click={playPause} title={$isPlaying ? 'Pause' : 'Play'}>
+          {$isPlaying ? '⏸' : '▶'}
+        </button>
+        <button class="ctrl-sm" on:click={nextTrack} title="Next track" aria-label="Next track">⏭</button>
       </div>
-      <span class="time-txt">{$formattedDuration}</span>
-    </div>
+
+      <div class="global-progress-wrapper">
+        <span class="time-txt">{$formattedCurrentTime}</span>
+        <div
+          class="global-progress-bar"
+          on:click={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const percent = ((e.clientX - rect.left) / rect.width) * 100;
+            seek(percent);
+          }}
+        >
+          <div class="global-progress-fill" style="width: {$progress}%"></div>
+        </div>
+        <span class="time-txt">{$formattedDuration}</span>
+      </div>
+    {/if}
   </footer>
 
   <!-- Settings Modal Overlay -->
@@ -295,6 +307,10 @@
     flex-direction: column;
     gap: 0.5rem;
     flex: 1;
+  }
+
+  .mobile-settings-trigger {
+    display: none;
   }
 
   .nav-btn {
@@ -371,12 +387,11 @@
     grid-column: 1 / 3;
     background: var(--panel-bg);
     border-top: 1px solid var(--border-color);
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    justify-content: space-between;
     padding: 0 2rem;
     z-index: 20;
-    gap: 2rem;
   }
 
   .song-preview {
@@ -384,6 +399,7 @@
     align-items: center;
     gap: 1rem;
     min-width: 220px;
+    justify-self: start;
   }
 
   .mini-artwork {
@@ -431,20 +447,21 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
+    justify-self: center;
   }
 
   .ctrl-sm {
     background: transparent;
     border: 1px solid var(--border-color);
     color: var(--text-color);
-    width: var(--control-size-sm);
-    height: var(--control-size-sm);
+    width: var(--control-size-md);
+    height: var(--control-size-md);
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: 1.15rem;
     transition: all 0.2s;
   }
 
@@ -457,7 +474,7 @@
     background: var(--accent-color);
     color: var(--bg-color);
     border: none;
-    font-size: 1rem;
+    font-size: 1.4rem;
   }
 
   .global-progress-wrapper {
@@ -466,19 +483,20 @@
     gap: 1rem;
     flex: 1;
     max-width: 400px;
+    justify-self: end;
   }
 
   .time-txt {
-    font-size: 0.75rem;
+    font-size: 0.85rem;
     font-family: monospace;
     opacity: 0.7;
-    min-width: 35px;
+    min-width: 42px;
     text-align: center;
   }
 
   .global-progress-bar {
     flex: 1;
-    height: 6px;
+    height: 8px;
     background: var(--bg-color);
     border: 1px solid var(--border-color);
     border-radius: 3px;
@@ -516,6 +534,9 @@
       flex-direction: row;
       justify-content: space-around;
       width: 100%;
+    }
+    .mobile-settings-trigger {
+      display: flex;
     }
     .nav-btn {
       justify-content: center;

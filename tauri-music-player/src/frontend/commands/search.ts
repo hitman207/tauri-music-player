@@ -1,14 +1,26 @@
 import { invoke } from '@tauri-apps/api/core';
 
-export interface SearchResult {
-  id: string;
-  title: string;
-  channel: string;
-  duration: string;
-  thumbnail: string;
+export interface SearchOptions {
+  limit?: number;
+  dateAfter?: string;
+  language?: string;
+  region?: string;
+  musicOnly?: boolean;
+  safeSearch?: boolean;
 }
 
-export async function searchYouTube(query: string): Promise<SearchResult[]> {
-  // In real app, invokes Rust backend command: yt-dlp or API wrapper
-  return await invoke('search_youtube', { query });
+export interface BackendTrack {
+  id: string;
+  title: string;
+  artist: string;
+  url: string;
+  thumbnail: string | null;
+  duration: number | null;
+  source: string;
+  uploadDate?: string | null;
+  viewCount?: number | null;
+}
+
+export function runSearchQuery(command: string, query: string, options?: SearchOptions) {
+  return invoke<BackendTrack[]>('search_query', { command, query, options: options ?? null });
 }

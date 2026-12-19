@@ -10,6 +10,10 @@ pub struct Track {
     pub thumbnail: Option<String>,
     pub duration: Option<u64>,
     pub source: TrackSource,
+    #[serde(default)]
+    pub upload_date: Option<String>,
+    #[serde(default)]
+    pub view_count: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -17,6 +21,8 @@ pub struct Track {
 pub enum TrackSource {
     YouTube,
     SoundCloud,
+    Bilibili,
+    Niconico,
     Local,
 }
 

@@ -5,17 +5,17 @@
 
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { writable, type Writable } from 'svelte/store';
+  import { writable, get, type Writable } from 'svelte/store';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import { invoke } from '@tauri-apps/api/core';
   import { download, previewTrack } from '../commands/download';
-  import { refreshLibrary, importTracks, songToTrack, setActiveSection } from '../stores/libraryStore';
-  import type { Song } from '../commands/library';
-  import { currentTrack, isPlaying, currentTime, duration, isPreviewing, playPreview, stopPreview } from '../stores/playerStore';
+  import { runSearchQuery } from '../commands/search';
+  import { refreshLibrary } from '../stores/libraryStore';
+  import { currentTrack, isPlaying, currentTime, duration, isPreviewing, playPreview, stopPreview, searchLanguage, searchRegion, searchSafeSearch, searchDateAfter, searchMusicOnly } from '../stores/playerStore';
 
-  export type AudioSource = 'youtube' | 'soundcloud' | 'local' | 'all';
+  export type AudioSource = 'youtube' | 'soundcloud' | 'bilibili' | 'niconico' | 'local' | 'all';
   export type ViewMode = 'grid' | 'list';
-  export type SortOption = 'relevance' | 'uploadDate' | 'viewCount';
+  export type SortOption = 'relevance' | 'uploadDate' | 'viewCount' | 'title' | 'length' | 'views';
   export type QualityLevel = 'best' | 'high' | 'medium';
   export type DownloadStatus = 'queued' | 'downloading' | 'completed' | 'failed' | 'cancelled';
 
@@ -36,6 +36,15 @@
   export const viewMode: Writable<ViewMode> = writable('grid');
   export const sortOption: Writable<SortOption> = writable('relevance');
   export const qualityLevel: Writable<QualityLevel> = writable('best');
+  export const durationFilter: Writable<'any' | 'short' | 'medium' | 'long'> = writable('any');
+  export const resultCount: Writable<10 | 20 | 30> = writable(10);
+  export const advancedQuery: Writable<string> = writable('');
+  export const showAdvancedQuery: Writable<boolean> = writable(
+    typeof localStorage !== 'undefined' ? localStorage.getItem('show_advanced_query') === 'true' : false
+  );
+  showAdvancedQuery.subscribe(v => {
+    if (typeof localStorage !== 'undefined') localStorage.setItem('show_advanced_query', String(v));
+  });
 
   if (typeof localStorage !== 'undefined') {
     const saved = localStorage.getItem('searchview_quality');
@@ -50,6 +59,8 @@
   const SOURCES: { id: AudioSource; label: string }[] = [
     { id: 'youtube', label: 'YouTube' },
     { id: 'soundcloud', label: 'SoundCloud' },
+    { id: 'bilibili', label: 'Bilibili' },
+    { id: 'niconico', label: 'Niconico' },
     { id: 'local', label: 'Local Files' },
     { id: 'all', label: 'All Sources' },
   ];
@@ -64,6 +75,9 @@
     { id: 'relevance', label: 'Relevance' },
     { id: 'uploadDate', label: 'Upload date' },
     { id: 'viewCount', label: 'View count' },
+    { id: 'title', label: 'Title (A–Z)' },
+    { id: 'length', label: 'Length (short first)' },
+    { id: 'views', label: 'Most views' },
   ];
 
   let searchResultsData: SearchResult[] = [];
@@ -74,8 +88,8 @@
   let recommendationsError = '';
   let previewLoadingId: string | null = null;
   let previewError = '';
-  const PREFETCH_HOVER_INTENT_MS = 200;
-  const PREFETCH_MAX_CONCURRENT = 2;
+  const PREFETCH_HOVER_INTENT_MS = 120;
+  const PREFETCH_MAX_CONCURRENT = 4;
   const prefetchedUrls = new Set<string>();
   const prefetchFailedUrls = new Set<string>();
   const prefetchInflightUrls = new Set<string>();
@@ -83,12 +97,35 @@
   let prefetchActiveCount = 0;
   let prefetchHoverTimer: ReturnType<typeof setTimeout> | null = null;
   let prefetchPendingUrl: string | null = null;
-  $: visibleResults = hasSearched ? searchResultsData : recommendedResults;
+  function applyFilters(list: SearchResult[]): SearchResult[] {
+    return list.filter(r => {
+      const d = r.duration || 0;
+      if ($durationFilter === 'short' && d >= 180) return false;
+      if ($durationFilter === 'medium' && (d < 180 || d > 600)) return false;
+      if ($durationFilter === 'long' && d <= 600) return false;
+      return true;
+    });
+  }
+
+  function applySort(list: SearchResult[]): SearchResult[] {
+    const s = [...list];
+    switch ($sortOption) {
+      case 'title': return s.sort((a, b) => a.title.localeCompare(b.title));
+      case 'length': return s.sort((a, b) => (a.duration || 0) - (b.duration || 0));
+      case 'views': return s.sort((a, b) => (b.views || 0) - (a.views || 0));
+      case 'uploadDate': return s.sort((a, b) => (b.uploadedAt || '').localeCompare(a.uploadedAt || ''));
+      default: return s;
+    }
+  }
+
+  $: visibleResults = applySort(applyFilters(hasSearched ? searchResultsData : recommendedResults));
 
   interface BackendTrack {
     id: string; title: string; artist: string; url: string;
     thumbnail: string | null; duration: number | null;
-    source: 'youtube' | 'soundcloud' | 'local';
+    source: string;
+    uploadDate?: string | null;
+    viewCount?: number | null;
   }
 
   function trackToSearchResult(t: BackendTrack, source: AudioSource): SearchResult {
@@ -98,21 +135,30 @@
       artist: t.artist,
       thumbnailUrl: t.thumbnail ?? '',
       duration: t.duration ?? 0,
-      views: 0,
-      source: (t.source === 'soundcloud' ? 'soundcloud' : 'youtube') as AudioSource,
+      views: t.viewCount ?? 0,
+      source: (t.source === 'soundcloud' || t.source === 'bilibili' || t.source === 'niconico'
+        ? t.source
+        : 'youtube') as AudioSource,
       url: t.url,
-      uploadedAt: '',
+      uploadedAt: t.uploadDate ?? '',
       fileSize: 0,
     };
   }
 
   let isSearching = false;
   let searchError = '';
-  let isUploading = false;
-  let uploadMessage = '';
-  let uploadError = '';
 
   async function fetchSearchResults(query: string, source: AudioSource): Promise<SearchResult[]> {
+    if (source === 'bilibili' || source === 'niconico') {
+      const command = source === 'bilibili' ? 'bilisearch' : 'nicosearch';
+      const tracks = await runSearchQuery(command, query, { limit: $resultCount });
+      return tracks.map(t => trackToSearchResult(t, source));
+    }
+    if (source === 'local' || source === 'all') {
+      // Local/all use the default YouTube search path (library-only browsing lives in Library).
+      const tracks = await invoke<BackendTrack[]>('search', { query });
+      return tracks.map(t => trackToSearchResult(t, source));
+    }
     const command = source === 'soundcloud' ? 'search_soundcloud' : 'search';
     const tracks = await invoke<BackendTrack[]>(command, { query });
     return tracks.map(t => trackToSearchResult(t, source));
@@ -120,14 +166,33 @@
 
   async function handleSearch(): Promise<void> {
     const query = $searchQuery.trim();
-    if (!query || isSearching) return;
+    const advanced = $showAdvancedQuery ? $advancedQuery.trim() : '';
+    if ((!query && !advanced) || isSearching) return;
     hasSearched = true;
 
     isSearching = true;
     searchError = '';
     searchResultsData = [];
     try {
-      searchResultsData = await fetchSearchResults(query, $activeSource);
+      const advanced = $advancedQuery.trim();
+      if (advanced) {
+        // Accept any yt-dlp search prefix; default to YouTube search for plain text.
+        const match = advanced.match(/^(ytsearchdate|ytsearch|scsearch|bilisearch|nicosearchdate|nicosearch)\d*:(.*)$/i);
+        const command = match ? match[1].toLowerCase() : 'ytsearch';
+        const rawQuery = (match ? match[2] : advanced).trim();
+        if (!rawQuery) throw new Error('Enter a search term after the prefix.');
+        const tracks = await runSearchQuery(command, rawQuery, {
+          limit: $resultCount,
+          dateAfter: $searchDateAfter || null,
+          language: $searchLanguage || null,
+          region: $searchRegion || null,
+          musicOnly: $searchMusicOnly,
+          safeSearch: $searchSafeSearch,
+        });
+        searchResultsData = tracks.map(t => trackToSearchResult(t, $activeSource));
+      } else {
+        searchResultsData = await fetchSearchResults(query, $activeSource);
+      }
       if (searchResultsData.length === 0) {
         searchError = 'No results found. Try a different search.';
       }
@@ -176,49 +241,6 @@
       recommendationsPromise = null;
     } finally {
       isLoadingRecommendations = false;
-    }
-  }
-
-  /* ── upload from computer (native file picker) ─────────── */
-  const AUDIO_EXT = /\.(mp3|flac|wav|ogg|m4a|aac|opus)$/i;
-
-  async function handleUploadFromComputer(): Promise<void> {
-    if (isUploading) return;
-    uploadMessage = '';
-    uploadError = '';
-    try {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const selected = await open({
-        multiple: true,
-        directory: false,
-        title: 'Select audio files to upload',
-        filters: [
-          { name: 'Audio files', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'opus'] },
-        ],
-      });
-      if (!selected) return;
-      const paths = (Array.isArray(selected) ? selected : [selected]).filter(
-        (p): p is string => typeof p === 'string',
-      );
-      const audio = paths.filter(p => AUDIO_EXT.test(p));
-      if (audio.length === 0) {
-        uploadError = 'No audio files selected.';
-        return;
-      }
-      isUploading = true;
-      const songs = await invoke<Song[]>('import_files', { paths: audio });
-      importTracks(songs.map(songToTrack));
-      setActiveSection('downloads');
-      uploadMessage =
-        songs.length > 0
-          ? `Added ${songs.length} song${songs.length === 1 ? '' : 's'} to your library.`
-          : 'No new songs were added — those files may already be in your library.';
-      await refreshLibrary();
-    } catch (err) {
-      console.error('Upload from computer failed:', err);
-      uploadError = `Upload failed: ${String(err)}`;
-    } finally {
-      isUploading = false;
     }
   }
 
@@ -334,7 +356,7 @@
     };
     downloadQueue.update(q => [...q, item]);
     // Kick off the real backend download. Empty path = backend default download dir.
-    download(result.url, '', $qualityLevel).catch(err => {
+    download(result.url, '', $qualityLevel, result.title, result.artist).catch(err => {
       console.error('Download failed to start:', err);
       downloadQueue.update(q => q.map(i => i.id === item.id ? { ...i, status: 'failed' as DownloadStatus } : i));
     });
@@ -349,6 +371,30 @@
     downloadQueue.update(queue => queue.map(i => i.result.url === url ? { ...i, ...patch } : i));
   }
 
+  // Backend serializes DownloadStatus in lowercase (models.rs); map to the frontend union.
+  function mapBackendStatus(status: string): DownloadStatus {
+    switch (status) {
+      case 'complete': return 'completed';
+      case 'failed': return 'failed';
+      case 'cancelled': return 'cancelled';
+      case 'processing':
+      case 'downloading':
+      default: return 'downloading';
+    }
+  }
+
+  const scheduledRemovalIds = new Set<string>();
+
+  // Mark an item done and clear it shortly after so "completed" is visible briefly.
+  function markCompleted(url: string): void {
+    updateQueueForUrl(url, { status: 'completed', progress: 100, etaSeconds: 0 });
+    const item = get(downloadQueue).find(i => i.result.url === url);
+    if (item && !scheduledRemovalIds.has(item.id)) {
+      scheduledRemovalIds.add(item.id);
+      setTimeout(() => downloadQueue.update(q => q.filter(i => i.id !== item.id)), 2500);
+    }
+  }
+
   let unlisteners: UnlistenFn[] = [];
 
   onMount(async () => {
@@ -357,15 +403,21 @@
       unlisteners = await Promise.all([
         listen<DownloadEventPayload>('download-progress', (e) => {
           const p = e.payload;
+          const mapped = mapBackendStatus(p.status);
+          // Backend emits a final 'complete' progress event; don't let it reset to downloading.
+          if (mapped === 'completed' || p.progress >= 100) {
+            markCompleted(p.url);
+            return;
+          }
           updateQueueForUrl(p.url, {
-            status: 'downloading',
+            status: mapped,
             progress: p.progress,
             speedBytes: p.speed ?? 0,
             etaSeconds: p.eta ?? 0,
           });
         }),
         listen<DownloadEventPayload>('download-complete', (e) => {
-          updateQueueForUrl(e.payload.url, { status: 'completed', progress: 100, etaSeconds: 0 });
+          markCompleted(e.payload.url);
           // The backend has persisted the song — refresh the library so it appears in the Library view.
           refreshLibrary();
         }),
@@ -429,24 +481,11 @@
 
 <div class="source-tabs" role="tablist" aria-label="Search sources">
   {#each SOURCES as source}
-    <button type="button" class="source-tab" class:active={$activeSource === source.id} class:youtube={source.id === 'youtube'} class:soundcloud={source.id === 'soundcloud'} class:local={source.id === 'local'} class:grid={source.id === 'all'} on:click={() => setSource(source.id)} role="tab" aria-selected={$activeSource === source.id} aria-label={source.label}>
+    <button type="button" class="source-tab" class:active={$activeSource === source.id} class:youtube={source.id === 'youtube'} class:soundcloud={source.id === 'soundcloud'} class:bilibili={source.id === 'bilibili'} class:niconico={source.id === 'niconico'} class:local={source.id === 'local'} class:grid={source.id === 'all'} on:click={() => setSource(source.id)} role="tab" aria-selected={$activeSource === source.id} aria-label={source.label}>
       <span class="tab-label">{source.label}</span>
     </button>
   {/each}
 </div>
-
-{#if $activeSource === 'local'}
-  <div class="local-upload-row">
-    <button type="button" class="upload-from-computer-btn" on:click={handleUploadFromComputer} disabled={isUploading} aria-label="Upload from Computer">
-      <span>{isUploading ? 'Uploading…' : '⬆ Upload from Computer'}</span>
-    </button>
-  </div>
-{/if}
-{#if uploadMessage}
-  <div class="search-status success" role="status">{uploadMessage}</div>
-{:else if uploadError}
-  <div class="search-status error" role="alert">{uploadError}</div>
-{/if}
 
 <div class="results-controls">
   <div class="controls-left">
@@ -466,11 +505,54 @@
         {/each}
       </select>
     </div>
+    <div class="quality-selector">
+      <span class="quality-label">Length:</span>
+      <select bind:value={$durationFilter} class="quality-select" aria-label="Filter by duration">
+        <option value="any">Any length</option>
+        <option value="short">Under 3 min</option>
+        <option value="medium">3–10 min</option>
+        <option value="long">Over 10 min</option>
+      </select>
+    </div>
+    <div class="quality-selector">
+      <span class="quality-label">Results:</span>
+      <select bind:value={$resultCount} class="quality-select" aria-label="Result count">
+        <option value={10}>10</option>
+        <option value={20}>20</option>
+        <option value={30}>30</option>
+      </select>
+    </div>
   </div>
   <button type="button" class="view-toggle {$viewMode}" on:click={toggleViewMode} aria-label={$viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}>
     {#if $viewMode === 'grid'}<span>Grid</span>{:else}<span>List</span>{/if}
   </button>
 </div>
+
+<div class="advanced-toggle-row">
+  <button
+    type="button"
+    class="advanced-toggle"
+    on:click={() => showAdvancedQuery.update(v => !v)}
+    aria-expanded={$showAdvancedQuery}
+  >
+    {$showAdvancedQuery ? '▾ Hide advanced search' : '▸ Show advanced search'}
+  </button>
+</div>
+
+{#if $showAdvancedQuery}
+  <div class="advanced-query-row">
+    <span class="quality-label">Advanced:</span>
+    <input
+      type="text"
+      bind:value={$advancedQuery}
+      on:keydown={handleKeyDown}
+      placeholder="ytsearch20:lofi"
+      class="advanced-query-input"
+      aria-label="Advanced yt-dlp query"
+    />
+    <span class="advanced-hint">Any yt-dlp search prefix (ytsearch, ytsearchdate, scsearch, …)</span>
+  </div>
+{/if}
 
 {#if isSearching}
   <div class="search-status" role="status"><span class="search-spinner" aria-hidden="true"></span>Searching…</div>
@@ -513,12 +595,24 @@
   {/if}
 {/if}
 
+{#if hasSearched && visibleResults.length === 0 && !isSearching && !searchError}
+  <div class="empty-state" role="status">
+    <div class="empty-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="currentColor" width="26" height="26">
+        <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+      </svg>
+    </div>
+    <p class="empty-title">No results match these filters.</p>
+    <p class="empty-hint">Try a different length filter or sort option.</p>
+  </div>
+{/if}
+
 {#if visibleResults.length > 0}
   <div class="results-section" aria-label={hasSearched ? 'Search results' : 'Recommended'}>
     {#if $viewMode === 'grid'}
       <div class="results-grid">
         {#each visibleResults as result}
-          <div class="result-card" class:preview-active={isActivePreview(result)} role="article" aria-labelledby={`title-${result.id}`} on:mouseenter={() => schedulePrefetch(result)} on:mouseleave={() => cancelScheduledPrefetch(result)} on:focusin={() => schedulePrefetch(result)}>
+          <div class="result-card" class:preview-active={isActivePreview(result)} role="article" aria-labelledby={`title-${result.id}`} on:mouseenter={() => schedulePrefetch(result)} on:mouseleave={() => cancelScheduledPrefetch(result)} on:focusin={() => enqueuePrefetch(result.url)}>
             <div class="result-thumbnail">
               <div class="thumbnail-placeholder" aria-hidden="true"><span>♪</span></div>
               {#if result.thumbnailUrl}
@@ -551,7 +645,7 @@
     {:else}
       <div class="results-list">
         {#each visibleResults as result}
-          <div class="result-list-item" class:preview-active={isActivePreview(result)} role="article" aria-labelledby={`list-title-${result.id}`} on:mouseenter={() => schedulePrefetch(result)} on:mouseleave={() => cancelScheduledPrefetch(result)} on:focusin={() => schedulePrefetch(result)}>
+          <div class="result-list-item" class:preview-active={isActivePreview(result)} role="article" aria-labelledby={`list-title-${result.id}`} on:mouseenter={() => schedulePrefetch(result)} on:mouseleave={() => cancelScheduledPrefetch(result)} on:focusin={() => enqueuePrefetch(result.url)}>
             <div class="list-thumbnail">
               <div class="thumbnail-placeholder" aria-hidden="true"><span>♪</span></div>
               {#if result.thumbnailUrl}
@@ -625,13 +719,15 @@
   .clear-btn:hover { background: var(--search-hover); opacity: 1; }
   .search-btn { background: var(--search-primary); color: white; padding: 0.5rem; }
   .search-btn:hover { background: var(--search-secondary); }
-  .clear-btn:focus-visible, .search-btn:focus-visible, .source-tab:focus-visible, .view-toggle:focus-visible, .action-btn:focus-visible, .preview-btn:focus-visible, .upload-from-computer-btn:focus-visible, .queue-cancel:focus-visible { outline: 2px solid var(--search-primary); outline-offset: 2px; }
+  .clear-btn:focus-visible, .search-btn:focus-visible, .source-tab:focus-visible, .view-toggle:focus-visible, .action-btn:focus-visible, .preview-btn:focus-visible, .queue-cancel:focus-visible { outline: 2px solid var(--search-primary); outline-offset: 2px; }
   .source-tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; background: var(--search-panel-bg); border: 1px solid var(--search-border-color); padding: 0.25rem; border-radius: 999px; }
   .source-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.5rem; background: transparent; border: none; color: var(--search-text-color); opacity: 0.75; padding: var(--space-1) var(--space-2); border-radius: 999px; cursor: pointer; font-size: 0.875rem; font-weight: 600; transition: background 0.2s, color 0.2s, opacity 0.2s; }
   .source-tab:hover:not(.active) { background: var(--search-hover); opacity: 1; }
   .source-tab.active { background: var(--search-primary); color: white; opacity: 1; }
   .source-tab.youtube.active { background: #ff0000; }
   .source-tab.soundcloud.active { background: #ff5500; }
+  .source-tab.bilibili.active { background: #00aeec; }
+  .source-tab.niconico.active { background: #ff007c; }
   .source-tab.local.active { background: var(--search-success); }
   .source-tab.grid.active { background: var(--search-secondary); }
   .tab-label { pointer-events: none; }
@@ -644,16 +740,19 @@
   .empty-icon { display: flex; align-items: center; justify-content: center; width: 3.25rem; height: 3.25rem; border-radius: 999px; background: var(--search-input-bg); color: var(--search-secondary); margin-bottom: 0.35rem; }
   .empty-title { margin: 0; font-size: 1rem; font-weight: 700; color: var(--search-text-color); }
   .empty-hint { margin: 0; font-size: 0.85rem; color: var(--search-text-color); opacity: 0.65; }
-  .local-upload-row { display: flex; margin-bottom: 1rem; }
-  .upload-from-computer-btn { background: var(--search-success); border: none; color: white; padding: 0.6rem 1.1rem; border-radius: 999px; cursor: pointer; font-size: 0.875rem; font-weight: 600; transition: background 0.2s, opacity 0.2s; }
-  .upload-from-computer-btn:hover:not(:disabled) { background: var(--search-primary); }
-  .upload-from-computer-btn:disabled { opacity: 0.6; cursor: default; }
   .results-controls { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem; background: var(--search-panel-bg); border: 1px solid var(--search-border-color); border-radius: 0.9rem; padding: var(--space-1); }
   .controls-left { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
   .sort-selector, .quality-selector { display: flex; align-items: center; gap: 0.5rem; }
   .quality-label { font-size: 0.8rem; font-weight: 600; color: var(--search-text-color); opacity: 0.75; }
   .sort-select, .quality-select { background: var(--search-input-bg); border: 1px solid var(--search-input-border); border-radius: 0.55rem; padding: var(--space-1) var(--space-2); color: var(--search-text-color); font-size: 0.875rem; cursor: pointer; }
   .sort-select:focus-visible, .quality-select:focus-visible { outline: none; border-color: var(--search-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--search-primary) 25%, transparent); }
+  .advanced-toggle-row { display: flex; margin-bottom: 0.5rem; }
+  .advanced-toggle { background: transparent; border: none; color: var(--search-primary); cursor: pointer; font-size: 0.8rem; font-weight: 600; padding: 0.25rem 0; opacity: 0.85; }
+  .advanced-toggle:hover { opacity: 1; text-decoration: underline; }
+  .advanced-query-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; background: var(--search-panel-bg); border: 1px solid var(--search-border-color); border-radius: 0.9rem; padding: var(--space-1) var(--space-2); }
+  .advanced-query-input { flex: 1; min-width: 180px; background: var(--search-input-bg); border: 1px solid var(--search-input-border); border-radius: 0.55rem; padding: var(--space-1) var(--space-2); color: var(--search-text-color); font-size: 0.875rem; outline: none; }
+  .advanced-query-input:focus { border-color: var(--search-primary); }
+  .advanced-hint { font-size: 0.75rem; opacity: 0.55; }
   .view-toggle { background: var(--search-input-bg); border: 1px solid var(--search-input-border); color: var(--search-text-color); padding: var(--space-1) var(--space-2); border-radius: 0.55rem; cursor: pointer; font-size: 0.875rem; font-weight: 600; min-width: 5rem; transition: border-color 0.2s, color 0.2s, background 0.2s; }
   .view-toggle:hover { border-color: var(--search-primary); color: var(--search-primary); }
   .results-section { margin-bottom: 0.5rem; }
