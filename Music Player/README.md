@@ -4,7 +4,7 @@ A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-s
 
 ![Player](screenshots/player.png)
 
-*Player view in the Retro theme, with embedded cover art and playback controls.*
+*Player view in the default Zen theme, with cover art and centered playback controls.*
 
 ## Features
 
@@ -59,7 +59,7 @@ A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-s
 | Player | *(more shots welcome — PRs/issues with captures are appreciated)* |
 | --- | --- |
 
-The screenshot above shows the Player in the **Retro** theme. Library, Search, and Settings follow the same density tokens and theme variables, so every view rescales cleanly between Compact and Spacious.
+The screenshot above shows the Player in the default **Zen** theme. Library, Search, and Settings follow the same density tokens and theme variables, so every view rescales cleanly between Compact and Spacious.
 
 ## Tech Stack
 
