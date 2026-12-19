@@ -2,6 +2,7 @@ mod commands;
 mod models;
 
 use commands::register_commands;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -9,6 +10,14 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            app.dialog()
+                .message("Music Player is already running in the background. Only one instance can run at a time.")
+                .title("Already Running")
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::Ok)
+                .show(|_| {});
+        }))
         .on_menu_event(|app, event| commands::tray::handle_menu_event(app, event))
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. }
