@@ -701,15 +701,15 @@
     --search-accent-color: var(--accent-color, #4f46e5);
     --search-panel-bg: var(--panel-bg, #2a2a2a);
     --search-border-color: var(--border-color, #404040);
-    --search-input-bg: var(--input-bg, #3a3a3a);
-    --search-input-border: var(--input-border, #505050);
-    --search-primary: var(--primary-color, #6366f1);
-    --search-secondary: var(--secondary-color, #8b5cf6);
+    --search-input-bg: var(--bg-secondary);
+    --search-input-border: var(--border-color);
+    --search-primary: var(--accent);
+    --search-secondary: var(--accent);
     --search-success: var(--success-color, #22c55e);
     --search-danger: var(--danger-color, #ef4444);
-    --search-card-bg: var(--card-bg, #2a2a2a);
-    --search-card-border: var(--card-border, #404040);
-    --search-hover: var(--hover-color, #3a3a3a);
+    --search-card-bg: var(--panel-bg);
+    --search-card-border: var(--border-color);
+    --search-hover: var(--accent-faint);
   }
 
   .search-bar { position: relative; margin-bottom: 1.25rem; }

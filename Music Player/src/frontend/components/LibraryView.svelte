@@ -457,7 +457,7 @@
       ghost.textContent =
         drag.ids.length > 1 ? `${firstTitle} +${drag.ids.length - 1} more` : firstTitle;
       ghost.style.cssText =
-        'position:fixed;z-index:9999;pointer-events:none;padding:6px 12px;border-radius:999px;background:#1a1d26;color:#e8eaf0;border:1px solid #4f8cff;font-size:0.82rem;box-shadow:0 8px 24px rgba(0,0,0,0.35);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        'position:fixed;z-index:9999;pointer-events:none;padding:6px 12px;border-radius:999px;background:var(--panel-bg);color:var(--text-color);border:1px solid var(--accent-color);font-size:0.82rem;box-shadow:0 8px 24px rgba(0,0,0,0.35);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
       document.body.appendChild(ghost);
       pointerGhost = ghost;
     }
@@ -1097,12 +1097,10 @@
 <style>
   /* ── Root & theme variables ───────────────────────────── */
   .library-view {
-    --bg-color: #12141a;
-    --panel-bg: #1a1d26;
-    --text-color: #e8eaf0;
-    --text-secondary: #9aa0b0;
-    --border-color: #2a2e3a;
-    --accent-color: #4f8cff;
+    --bg-color: var(--bg-primary, #0a0e14);
+    --panel-bg: var(--bg-secondary, #111827);
+    --text-color: var(--text-primary, #f1f5f9);
+    --accent-color: var(--accent, #67e8f9);
 
     display: flex;
     flex-direction: column;
@@ -1213,14 +1211,22 @@
     flex-shrink: 0;
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-2);
-    padding: var(--space-2) var(--space-4) 0;
+    padding: var(--space-2) var(--space-4);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    background: var(--panel-bg);
+    border-bottom: 1px solid var(--border-color);
   }
 
   .playlist-chip {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: var(--space-1) var(--space-2);
     border-radius: 999px;
     border: 1px solid var(--border-color);
@@ -1229,6 +1235,10 @@
     color: var(--text-secondary);
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .playlist-chip:hover {
+    background: color-mix(in srgb, var(--accent-color) 8%, var(--panel-bg));
   }
 
   .playlist-chip.active {
@@ -1244,6 +1254,7 @@
   }
 
   .playlist-name {
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1691,6 +1702,8 @@
     flex: 1;
     overflow-y: auto;
     min-height: 0;
+    background: var(--panel-bg);
+    color: var(--text-color);
   }
 
   .row {
@@ -1719,7 +1732,7 @@
     top: 0;
     z-index: 2;
     padding: var(--space-1) var(--space-3);
-    background: var(--panel-bg);
+    background: color-mix(in srgb, var(--accent-color) 6%, var(--panel-bg));
     border-bottom: 1px solid var(--border-color);
     color: var(--text-secondary);
     font-size: 0.75rem;
@@ -1955,17 +1968,7 @@
   }
 
   /* ── Theme-adaptive overrides (class on documentElement) ── */
-  :global(.theme-retro) .library-view {
-    --bg-color: #f4ecd8;
-    --panel-bg: #e8dcc0;
-    --text-color: #3b2f1e;
-    --text-secondary: #7a6a4f;
-    --border-color: #c9b98f;
-    --accent-color: #b3541e;
-  }
-
   :global(.theme-retro) .row,
-  :global(.theme-retro) .section-tab,
   :global(.theme-retro) .playlist-chip,
   :global(.theme-retro) .playlist-card,
   :global(.theme-retro) .btn {
@@ -1974,24 +1977,6 @@
 
   :global(.theme-retro) .empty-icon {
     animation: float 5s ease-in-out infinite;
-  }
-
-  :global(.theme-classic) .library-view {
-    --bg-color: #fafafa;
-    --panel-bg: #ffffff;
-    --text-color: #1a1a1a;
-    --text-secondary: #6b7280;
-    --border-color: #e5e7eb;
-    --accent-color: #2563eb;
-  }
-
-  :global(.theme-zen) .library-view {
-    --bg-color: #0e1214;
-    --panel-bg: #141a1d;
-    --text-color: #dfe7e4;
-    --text-secondary: #7d8c88;
-    --border-color: #232d31;
-    --accent-color: #22d3aa;
   }
 
   :global(.theme-zen) .row.selected {
@@ -2013,45 +1998,6 @@
   @keyframes glow {
     0%, 100% { filter: drop-shadow(0 0 2px var(--accent-color)); opacity: 1; }
     50% { filter: drop-shadow(0 0 12px var(--accent-color)); opacity: 0.85; }
-  }
-
-  /* Dark/light theme defaults follow root variables; other themes
-     (dark, light, ocean, neon, forest, gold) use global CSS variables
-     when defined. */
-  :global(.theme-ocean) .library-view {
-    --bg-color: #0b1626;
-    --panel-bg: #10203a;
-    --text-color: #dbe9f5;
-    --text-secondary: #7e97ad;
-    --border-color: #1c3350;
-    --accent-color: #38bdf8;
-  }
-
-  :global(.theme-neon) .library-view {
-    --bg-color: #0d0217;
-    --panel-bg: #150529;
-    --text-color: #f2e6ff;
-    --text-secondary: #a084c0;
-    --border-color: #2c1050;
-    --accent-color: #e83e8c;
-  }
-
-  :global(.theme-forest) .library-view {
-    --bg-color: #10160f;
-    --panel-bg: #182117;
-    --text-color: #e2e8dc;
-    --text-secondary: #8a9a80;
-    --border-color: #263124;
-    --accent-color: #6cbf5a;
-  }
-
-  :global(.theme-gold) .library-view {
-    --bg-color: #171310;
-    --panel-bg: #221b14;
-    --text-color: #f3e8d5;
-    --text-secondary: #a3906e;
-    --border-color: #3a2f1f;
-    --accent-color: #d9a441;
   }
 
   /* ── Scrollbar ────────────────────────────────────────── */

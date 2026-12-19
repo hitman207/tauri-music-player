@@ -20,7 +20,7 @@ import {
   type DensityPreset,
 } from '../lib/appearance';
 
-export type Theme = 'retro' | 'classic' | 'zen' | 'dark' | 'light' | 'ocean' | 'neon' | 'forest' | 'gold';
+export type Theme = 'retro' | 'classic' | 'zen' | 'dark' | 'light' | 'ocean' | 'neon' | 'forest' | 'gold' | 'ember';
 
 export const currentTheme = writable<Theme>('zen');
 export const currentTrack = writable<Track | null>(null);

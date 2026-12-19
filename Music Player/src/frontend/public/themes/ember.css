@@ -1,0 +1,19 @@
+/* Ember Theme - Warm dark espresso with amber-orange accents */
+:root {
+  /* Core palette */
+  --bg-primary: #14100e;
+  --bg-secondary: #1e1814;
+  --accent: #fb923c;
+  --accent-faint: #fb923c25;
+  --text-primary: #f7ede2;
+  --text-secondary: #b3a191;
+  --border-color: #3a2c22;
+
+  /* Ember & espresso shades */
+  --ember-pale: #ffe0bd;
+  --ember-light: #fdba74;
+  --ember-main: #fb923c;
+  --ember-deep: #ea580c;
+  --espresso: #14100e;
+  --espresso-light: #2a211b;
+}

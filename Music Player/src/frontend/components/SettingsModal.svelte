@@ -66,7 +66,8 @@
     { id: 'ocean', label: 'Ocean', colors: ['#031124', '#38bdf8'] },
     { id: 'neon', label: 'Neon', colors: ['#050505', '#ff007f'] },
     { id: 'forest', label: 'Forest', colors: ['#0f1c14', '#4ade80'] },
-    { id: 'gold', label: 'Gold', colors: ['#0a0a0a', '#d4a843'] }
+    { id: 'gold', label: 'Gold', colors: ['#0a0a0a', '#d4a843'] },
+    { id: 'ember', label: 'Ember', colors: ['#14100e', '#fb923c'] }
   ];
 
   async function browseFolder(target: 'music' | 'download') {
