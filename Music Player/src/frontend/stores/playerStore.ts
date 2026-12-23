@@ -1,15 +1,6 @@
 import { writable, derived, get } from 'svelte/store';
 import { listen } from '@tauri-apps/api/event';
-import {
-  playTrack as playTrackCmd,
-  pauseTrack as pauseTrackCmd,
-  resumeTrack as resumeTrackCmd,
-  setVolume as setVolumeCmd,
-  seekTo as seekToCmd,
-  stopTrack as stopTrackCmd,
-  getPlaybackState,
-  type PlaybackState,
-} from '../commands/playback';
+import { playTrack as playTrackCmd, pauseTrack as pauseTrackCmd, resumeTrack as resumeTrackCmd, setVolume as setVolumeCmd, seekTo as seekToCmd, stopTrack as stopTrackCmd, getPlaybackState, type PlaybackState } from '../commands/playback';
 import { previewTrack as previewTrackCmd } from '../commands/download';
 import { getSongArtwork, getLibrary, type Song } from '../commands/library';
 import {
@@ -43,22 +34,6 @@ let togglePending = false;
 let seekSeq = 0;
 let seekChain: Promise<void> = Promise.resolve();
 let seekPending = false;
-
-// Settings stores (persisted to localStorage)
-export const musicFolder = writable<string>(localStorage.getItem('music_folder') || '~/Music');
-export const downloadLocation = writable<string>(localStorage.getItem('download_location') || '~/Downloads/Music');
-export const playbackEngine = writable<'rodio' | 'cpal'>((localStorage.getItem('playback_engine') as 'rodio' | 'cpal') || 'rodio');
-export const searchSources = writable<{ youtube: boolean; soundcloud: boolean; local: boolean }>(
-  JSON.parse(localStorage.getItem('search_sources') || JSON.stringify({ youtube: true, soundcloud: true, local: true }))
-);
-export const audioQuality = writable<'low' | 'normal' | 'high' | 'lossless'>((localStorage.getItem('audio_quality') as 'low' | 'normal' | 'high' | 'lossless') || 'high');
-export const searchLanguage = writable<string>(localStorage.getItem('search_language') || '');
-export const searchRegion = writable<string>(localStorage.getItem('search_region') || '');
-export const searchSafeSearch = writable<boolean>(localStorage.getItem('search_safe_search') === 'true');
-export const searchDateAfter = writable<string>(localStorage.getItem('search_date_after') || '');
-export const searchMusicOnly = writable<boolean>(localStorage.getItem('search_music_only') === 'true');
-export const densityPreset = writable<DensityPreset>(readDensityPreset());
-export const uiScale = writable<number>(readUiScale());
 
 export interface PlayableTrack {
   id: string;
@@ -197,14 +172,6 @@ export const progress = derived(
     if ($duration === 0) return 0;
     return ($currentTime / $duration) * 100;
   }
-);
-
-export const formattedCurrentTime = derived(currentTime, ($currentTime) =>
-  formatTime($currentTime)
-);
-
-export const formattedDuration = derived(duration, ($duration) =>
-  formatTime($duration)
 );
 
 function formatTime(seconds: number): string {
@@ -470,11 +437,15 @@ try {
           // null (stopped): keep existing currentTrack — do nothing.
         }
       }
-      if (payload.playing && payload.duration > 0 && payload.position >= payload.duration && !get(endOfTrack) && !togglePending && !get(isPreviewing)) {
-        endOfTrack.set(true);
-      }
     } catch {
       // Ignore malformed payloads.
+    }
+  }).catch(() => {
+    // Not running under Tauri (e.g. plain browser) — swallow silently.
+  });
+  listen<PlaybackState>('track-ended', () => {
+    if (!get(endOfTrack) && !get(isPreviewing)) {
+      endOfTrack.set(true);
     }
   }).catch(() => {
     // Not running under Tauri (e.g. plain browser) — swallow silently.

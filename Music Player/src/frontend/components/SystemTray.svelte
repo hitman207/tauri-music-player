@@ -30,7 +30,12 @@
   let autoPlayOn = (localStorage.getItem('auto_play') ?? 'on') !== 'off';
   let unlistenAutoPlayState: (() => void) | undefined;
 
+  function handleStorage(e: StorageEvent) {
+    if (e.key === 'auto_play') autoPlayOn = e.newValue !== 'off';
+  }
+
   onMount(async () => {
+    window.addEventListener('storage', handleStorage);
     try {
       unlistenAutoPlayState = await listen('autoplay-state', (e) => {
         autoPlayOn = Boolean(e.payload);
@@ -38,11 +43,13 @@
     } catch {}
   });
 
-  onDestroy(() => unlistenAutoPlayState?.());
+  onDestroy(() => {
+    window.removeEventListener('storage', handleStorage);
+    unlistenAutoPlayState?.();
+  });
 
   async function autoPlay() {
-    autoPlayOn = !autoPlayOn;
-    await emitTo('main', 'tray-autoplay', null).catch(() => {});
+    await emitTo('main', 'tray-autoplay', { enabled: !autoPlayOn }).catch(() => {});
   }
 
   async function hidePanel() {
@@ -67,7 +74,7 @@
     }
   }
 
-  function handleVolumeChange(e: Event) {
+  async function handleVolumeChange(e: Event) {
     const value = parseInt((e.target as HTMLInputElement).value);
     setVolume(value);
   }
@@ -176,7 +183,7 @@
     </button>
     <button on:click={openSettings} class="flex items-center gap-1.5 text-xs hover:text-[var(--accent,#67e8f9)] transition-colors opacity-80">
       <svg class="w-3.5 h-3.5 block shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M12.22 2h-.44a2 2 0 0 0-2 2a2 2 0 0 1-2 2a2 2 0 0 0-2 2a2 2 0 0 1-2 2a2 2 0 0 0-2 2v.44a2 2 0 0 0 2 2a2 2 0 0 1 2 2a2 2 0 0 0 2 2a2 2 0 0 1 2 2a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2a2 2 0 0 1 2-2a2 2 0 0 0 2-2a2 2 0 0 1 2-2a2 2 0 0 0 2-2v-.44a2 2 0 0 0-2-2a2 2 0 0 1-2-2a2 2 0 0 0-2-2a2 2 0 0 1-2-2a2 2 0 0 0-2-2z" />
+        <path d="M12.22 2h-.44a2 2 0 0 0-2 2a2 2 0 0 1-2 2a2 2 0 0 0-2 2a2 2 0 0 0-2 2a2 2 0 0 1-2 2v.44a2 2 0 0 0 2 2a2 2 0 0 1 2 2a2 2 0 0 0 2 2a2 2 0 0 1 2 2h.44a2 2 0 0 0 2-2a2 2 0 0 1 2-2a2 2 0 0 1 2-2a2 2 0 0 0 2-2v-.44a2 2 0 0 0-2-2a2 2 0 0 1-2-2a2 2 0 0 0-2-2z" />
         <circle cx="12" cy="12" r="3" />
       </svg>
       Settings

@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { fade } from 'svelte/transition';
   import { listen, emitTo } from '@tauri-apps/api/event';
-  import { get } from 'svelte/store';
+  import { invoke } from '@tauri-apps/api/core';
   import {
     playerStore,
     currentTheme,
@@ -36,7 +36,7 @@
   import LibraryView from './components/LibraryView.svelte';
   import SearchView from './components/SearchView.svelte';
   import SettingsModal from './components/SettingsModal.svelte';
-  import { autoPlayEnabled, toggleAutoPlay } from './stores/libraryStore';
+  import { autoPlayEnabled, toggleAutoPlay, setAutoPlay } from './stores/libraryStore';
   import { loadTheme } from './lib/theme';
   import { applyAppearance } from './lib/appearance';
   import { truncateWords } from './lib/format';
@@ -96,6 +96,7 @@
   let unlistenTraySkip: (() => void) | undefined;
   let unlistenTrayAutoplay: (() => void) | undefined;
   let unlistenOpenSettings: (() => void) | undefined;
+  let unsubscribeAutoPlay: (() => void) | undefined;
 
   onMount(async () => {
     const saved = localStorage.getItem('theme') || 'zen';
@@ -104,19 +105,31 @@
     window.addEventListener('keydown', handleKeyDown);
 
     // Mini panel (tray) integration: skip + settings forwarded from the mini panel window
+    unsubscribeAutoPlay = autoPlayEnabled.subscribe((enabled) => {
+      try {
+        void invoke('set_tray_autoplay_state', { enabled }).catch(() => {});
+        void emitTo('mini', 'autoplay-state', enabled).catch(() => {});
+      } catch {}
+    });
     try {
       unlistenTraySkip = await listen('tray-skip', (e) => {
         const dir = e.payload;
         if (dir === 'next') nextTrack();
         else if (dir === 'prev') previousTrack();
       });
-      const enabled = get(autoPlayEnabled);
-      void invoke('set_tray_autoplay_state', { enabled }).catch(() => {});
-      unlistenTrayAutoplay = await listen('tray-autoplay', () => {
-        const on = toggleAutoPlay();
-        void invoke('set_tray_autoplay_state', { enabled: on }).catch(() => {});
-        void emitTo('mini', 'autoplay-state', on).catch(() => {});
+    } catch {
+      // Browser environment fallback
+    }
+    try {
+      unlistenTrayAutoplay = await listen('tray-autoplay', (e) => {
+        const payload = e.payload as { enabled?: boolean } | null | undefined;
+        if (typeof payload?.enabled === 'boolean') setAutoPlay(payload.enabled);
+        else toggleAutoPlay();
       });
+    } catch {
+      // Browser environment fallback
+    }
+    try {
       unlistenOpenSettings = await listen('open-settings', () => {
         isSettingsOpen.set(true);
         activeTab.set('player');
@@ -131,6 +144,7 @@
     unlistenTraySkip?.();
     unlistenTrayAutoplay?.();
     unlistenOpenSettings?.();
+    unsubscribeAutoPlay?.();
   });
 </script>
 
