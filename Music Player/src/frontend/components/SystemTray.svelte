@@ -26,6 +26,10 @@
     await emitTo('main', 'open-settings', null).catch(() => {});
   }
 
+  async function autoPlay() {
+    await emitTo('main', 'tray-autoplay', null).catch(() => {});
+  }
+
   async function hidePanel() {
     await invoke('hide_mini_panel').catch(async () => {
       try { await getCurrentWindow().hide(); } catch {}
@@ -144,6 +148,12 @@
 
   <!-- Footer Actions -->
   <div class="flex items-center justify-between pt-2 mt-auto border-t border-[var(--border-color,#1e293b)]">
+    <button on:click={autoPlay} class="flex items-center gap-1.5 text-xs hover:text-[var(--accent,#67e8f9)] transition-colors opacity-80" title="Auto play selected playlist or library">
+      <svg class="w-3.5 h-3.5 block shrink-0" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M8 5v14l11-7z" />
+      </svg>
+      Auto Play
+    </button>
     <button on:click={openSettings} class="flex items-center gap-1.5 text-xs hover:text-[var(--accent,#67e8f9)] transition-colors opacity-80">
       <svg class="w-3.5 h-3.5 block shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M12.22 2h-.44a2 2 0 0 0-2 2a2 2 0 0 1-2 2a2 2 0 0 0-2 2a2 2 0 0 1-2 2a2 2 0 0 0-2 2v.44a2 2 0 0 0 2 2a2 2 0 0 1 2 2a2 2 0 0 0 2 2a2 2 0 0 1 2 2a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2a2 2 0 0 1 2-2a2 2 0 0 0 2-2a2 2 0 0 1 2-2a2 2 0 0 0 2-2v-.44a2 2 0 0 0-2-2a2 2 0 0 1-2-2a2 2 0 0 0-2-2a2 2 0 0 1-2-2a2 2 0 0 0-2-2z" />

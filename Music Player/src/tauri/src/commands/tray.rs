@@ -1,6 +1,6 @@
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 /// Build the system tray icon and its context menu.
 ///
@@ -11,6 +11,9 @@ pub fn init_tray(app: &AppHandle) -> Result<(), String> {
     let open_item =
         MenuItem::with_id(app, "tray-open", "Open Music Player", true, None::<&str>)
             .map_err(|e| e.to_string())?;
+    let autoplay_item =
+        MenuItem::with_id(app, "tray-autoplay", "Auto Play", true, None::<&str>)
+            .map_err(|e| e.to_string())?;
     let toggle_item =
         MenuItem::with_id(app, "tray-toggle-playback", "Play/Pause", true, None::<&str>)
             .map_err(|e| e.to_string())?;
@@ -20,7 +23,7 @@ pub fn init_tray(app: &AppHandle) -> Result<(), String> {
 
     let menu = Menu::with_items(
         app,
-        &[&open_item, &toggle_item, &separator, &quit_item],
+        &[&open_item, &autoplay_item, &toggle_item, &separator, &quit_item],
     )
     .map_err(|e| e.to_string())?;
 
@@ -169,6 +172,11 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         "tray-open" => {
             if let Err(e) = show_main_window_inner(app) {
                 eprintln!("tray-open: failed to show main window: {}", e);
+            }
+        }
+        "tray-autoplay" => {
+            if let Err(e) = app.emit_to("main", "tray-autoplay", ()) {
+                eprintln!("tray-autoplay: failed to notify main window: {}", e);
             }
         }
         "tray-toggle-playback" => crate::commands::playback::toggle_playback(app),

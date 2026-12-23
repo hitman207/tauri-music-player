@@ -265,6 +265,21 @@ export function playAll(tracks: LibraryTrack[]) {
   playTrack(tracks[0], tracks);
 }
 
+/** Auto-play the selected playlist, or the whole library when none is selected. */
+export function autoPlaySelected() {
+  const plId = get(selectedPlaylistId);
+  const pl = plId ? get(playlists).find((p) => p.id === plId) : null;
+  const lib = get(library);
+  const tracks = pl
+    ? pl.trackIds.map((id) => lib.find((t) => t.id === id)).filter((t): t is LibraryTrack => Boolean(t))
+    : lib;
+  if (tracks.length === 0) {
+    lastPlaybackError.set('No songs in library to play');
+    return;
+  }
+  playAll(tracks);
+}
+
 export function playShuffled(tracks: LibraryTrack[]) {
   if (tracks.length === 0) return;
   const shuffled = [...tracks].sort(() => Math.random() - 0.5);

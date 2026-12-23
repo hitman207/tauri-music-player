@@ -35,6 +35,7 @@
   import LibraryView from './components/LibraryView.svelte';
   import SearchView from './components/SearchView.svelte';
   import SettingsModal from './components/SettingsModal.svelte';
+  import { autoPlaySelected } from './stores/libraryStore';
   import { loadTheme } from './lib/theme';
   import { applyAppearance } from './lib/appearance';
   import { truncateWords } from './lib/format';
@@ -92,6 +93,7 @@
   }
 
   let unlistenTraySkip: (() => void) | undefined;
+  let unlistenTrayAutoplay: (() => void) | undefined;
   let unlistenOpenSettings: (() => void) | undefined;
 
   onMount(async () => {
@@ -107,6 +109,9 @@
         if (dir === 'next') nextTrack();
         else if (dir === 'prev') previousTrack();
       });
+      unlistenTrayAutoplay = await listen('tray-autoplay', () => {
+        autoPlaySelected();
+      });
       unlistenOpenSettings = await listen('open-settings', () => {
         isSettingsOpen.set(true);
         activeTab.set('player');
@@ -119,6 +124,7 @@
   onDestroy(() => {
     window.removeEventListener('keydown', handleKeyDown);
     unlistenTraySkip?.();
+    unlistenTrayAutoplay?.();
     unlistenOpenSettings?.();
   });
 </script>
