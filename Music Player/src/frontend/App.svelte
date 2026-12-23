@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { listen } from '@tauri-apps/api/event';
+  import { listen, emitTo } from '@tauri-apps/api/event';
+  import { get } from 'svelte/store';
   import {
     playerStore,
     currentTheme,
@@ -35,7 +36,7 @@
   import LibraryView from './components/LibraryView.svelte';
   import SearchView from './components/SearchView.svelte';
   import SettingsModal from './components/SettingsModal.svelte';
-  import { autoPlaySelected } from './stores/libraryStore';
+  import { autoPlayEnabled, toggleAutoPlay } from './stores/libraryStore';
   import { loadTheme } from './lib/theme';
   import { applyAppearance } from './lib/appearance';
   import { truncateWords } from './lib/format';
@@ -109,8 +110,12 @@
         if (dir === 'next') nextTrack();
         else if (dir === 'prev') previousTrack();
       });
+      const enabled = get(autoPlayEnabled);
+      void invoke('set_tray_autoplay_state', { enabled }).catch(() => {});
       unlistenTrayAutoplay = await listen('tray-autoplay', () => {
-        autoPlaySelected();
+        const on = toggleAutoPlay();
+        void invoke('set_tray_autoplay_state', { enabled: on }).catch(() => {});
+        void emitTo('mini', 'autoplay-state', on).catch(() => {});
       });
       unlistenOpenSettings = await listen('open-settings', () => {
         isSettingsOpen.set(true);

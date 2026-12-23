@@ -2,18 +2,21 @@ use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
-/// Build the system tray icon and its context menu.
-///
-/// The menu handler is registered globally on the Tauri `Builder`
-/// (see `lib.rs`), not here, so it only fires once — registering it on
-/// this builder as well would invoke it twice per event.
-pub fn init_tray(app: &AppHandle) -> Result<(), String> {
+fn build_tray_menu<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    autoplay_on: bool,
+) -> Result<Menu<R>, String> {
     let open_item =
         MenuItem::with_id(app, "tray-open", "Open Music Player", true, None::<&str>)
             .map_err(|e| e.to_string())?;
-    let autoplay_item =
-        MenuItem::with_id(app, "tray-autoplay", "Auto Play", true, None::<&str>)
-            .map_err(|e| e.to_string())?;
+    let autoplay_item = MenuItem::with_id(
+        app,
+        "tray-autoplay",
+        if autoplay_on { "Auto Play: On" } else { "Auto Play: Off" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
     let toggle_item =
         MenuItem::with_id(app, "tray-toggle-playback", "Play/Pause", true, None::<&str>)
             .map_err(|e| e.to_string())?;
@@ -21,11 +24,20 @@ pub fn init_tray(app: &AppHandle) -> Result<(), String> {
     let quit_item = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)
         .map_err(|e| e.to_string())?;
 
-    let menu = Menu::with_items(
+    Menu::with_items(
         app,
         &[&open_item, &autoplay_item, &toggle_item, &separator, &quit_item],
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())
+}
+
+/// Build the system tray icon and its context menu.
+///
+/// The menu handler is registered globally on the Tauri `Builder`
+/// (see `lib.rs`), not here, so it only fires once — registering it on
+/// this builder as well would invoke it twice per event.
+pub fn init_tray(app: &AppHandle) -> Result<(), String> {
+    let menu = build_tray_menu(app, true)?;
 
     // NOTE: in Tauri 2.13 `TrayIconBuilder::with_id` is an associated
     // constructor (`TrayIconBuilder::with_id(id)`), not an instance method
@@ -142,6 +154,15 @@ pub async fn hide_mini_panel(app: AppHandle) -> Result<(), String> {
     // Idempotent: hiding a panel that does not exist yet is a no-op.
     if let Some(mini) = app.get_webview_window("mini") {
         mini.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_tray_autoplay_state(app: AppHandle, enabled: bool) -> Result<(), String> {
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let menu = build_tray_menu(&app, enabled)?;
+        tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

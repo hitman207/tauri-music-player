@@ -103,6 +103,20 @@ export const filters = writable<Filters>({
   search: '',
 });
 export const queue = writable<LibraryTrack[]>([]);
+
+function loadAutoPlay(): boolean {
+  try {
+    return localStorage.getItem('auto_play') !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export const autoPlayEnabled = writable<boolean>(loadAutoPlay());
+autoPlayEnabled.subscribe(v => {
+  try { localStorage.setItem('auto_play', v ? 'on' : 'off'); } catch {}
+});
+
 export const isDragging = writable(false);
 export const draggedTrackIds = writable<string[]>([]);
 
@@ -265,19 +279,34 @@ export function playAll(tracks: LibraryTrack[]) {
   playTrack(tracks[0], tracks);
 }
 
-/** Auto-play the selected playlist, or the whole library when none is selected. */
-export function autoPlaySelected() {
+/** Tracks to auto-advance through: selected playlist, else whole library. */
+export function autoPlayTracks(): LibraryTrack[] {
   const plId = get(selectedPlaylistId);
   const pl = plId ? get(playlists).find((p) => p.id === plId) : null;
   const lib = get(library);
-  const tracks = pl
+  return pl
     ? pl.trackIds.map((id) => lib.find((t) => t.id === id)).filter((t): t is LibraryTrack => Boolean(t))
     : lib;
-  if (tracks.length === 0) {
-    lastPlaybackError.set('No songs in library to play');
-    return;
+}
+
+/** Toggle automatic advancement to the next song without interrupting the current one. */
+export function setAutoPlay(enabled: boolean): void {
+  autoPlayEnabled.set(enabled);
+  if (!enabled) return;
+  const tracks = autoPlayTracks();
+  if (tracks.length === 0) return;
+  const cur = get(currentTrack);
+  if (cur) {
+    if (tracks.some((t) => t.id === cur.id)) queue.set(tracks);
+  } else {
+    playAll(tracks);
   }
-  playAll(tracks);
+}
+
+export function toggleAutoPlay(): boolean {
+  const next = !get(autoPlayEnabled);
+  setAutoPlay(next);
+  return next;
 }
 
 export function playShuffled(tracks: LibraryTrack[]) {
@@ -331,6 +360,10 @@ endOfTrack.subscribe(flag => {
   const repeatMode = get(repeat);
   if (repeatMode === 'one') {
     playTrack(curTrack, q);
+    return;
+  }
+  if (!get(autoPlayEnabled)) {
+    isPlaying.set(false);
     return;
   }
   let target = curIdx + 1;

@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { emitTo } from '@tauri-apps/api/event';
+  import { emitTo, listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import {
     currentTrack,
@@ -26,7 +27,21 @@
     await emitTo('main', 'open-settings', null).catch(() => {});
   }
 
+  let autoPlayOn = (localStorage.getItem('auto_play') ?? 'on') !== 'off';
+  let unlistenAutoPlayState: (() => void) | undefined;
+
+  onMount(async () => {
+    try {
+      unlistenAutoPlayState = await listen('autoplay-state', (e) => {
+        autoPlayOn = Boolean(e.payload);
+      });
+    } catch {}
+  });
+
+  onDestroy(() => unlistenAutoPlayState?.());
+
   async function autoPlay() {
+    autoPlayOn = !autoPlayOn;
     await emitTo('main', 'tray-autoplay', null).catch(() => {});
   }
 
@@ -148,11 +163,16 @@
 
   <!-- Footer Actions -->
   <div class="flex items-center justify-between pt-2 mt-auto border-t border-[var(--border-color,#1e293b)]">
-    <button on:click={autoPlay} class="flex items-center gap-1.5 text-xs hover:text-[var(--accent,#67e8f9)] transition-colors opacity-80" title="Auto play selected playlist or library">
+    <button
+      on:click={autoPlay}
+      class="flex items-center gap-1.5 text-xs hover:text-[var(--accent,#67e8f9)] transition-colors rounded px-1 {autoPlayOn ? 'text-[var(--accent,#67e8f9)] bg-[var(--accent-faint)]' : 'opacity-60'}"
+      aria-pressed={autoPlayOn}
+      title="Toggle automatic next-song playback from the selected playlist or library"
+    >
       <svg class="w-3.5 h-3.5 block shrink-0" viewBox="0 0 24 24" fill="currentColor">
         <path d="M8 5v14l11-7z" />
       </svg>
-      Auto Play
+      Auto Play: {autoPlayOn ? 'On' : 'Off'}
     </button>
     <button on:click={openSettings} class="flex items-center gap-1.5 text-xs hover:text-[var(--accent,#67e8f9)] transition-colors opacity-80">
       <svg class="w-3.5 h-3.5 block shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

@@ -66,6 +66,7 @@ pub fn run() {
             commands::tray::toggle_mini_panel,
             commands::tray::hide_mini_panel,
             commands::tray::show_main_window,
+            commands::tray::set_tray_autoplay_state,
         ])
         .setup(|app| {
             register_commands(app)?;
