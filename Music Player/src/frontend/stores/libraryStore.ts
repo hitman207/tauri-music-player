@@ -87,20 +87,21 @@ export function selectPlaylist(id: string | null): void {
   try { id ? localStorage.setItem('selected_playlist_id', id) : localStorage.removeItem('selected_playlist_id'); } catch {}
 }
 
-export function selectRange(startId: string, endId: string) {
-  const l = get(library);
-  const startIdx = l.findIndex(t => t.id === startId);
-  const endIdx = l.findIndex(t => t.id === endId);
-  if (startIdx === -1 || endIdx === -1) return;
-  const [min, max] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
-  const rangeIds = l.slice(min, max + 1).map(t => t.id);
-  selectedIds.update(s => new Set([...s, ...rangeIds]));
-}
-
-export function clearSelection() {
-  selectedIds.set(new Set());
-}
-
+playlists.subscribe(v => {
+  const selectedId = get(selectedPlaylistId);
+  if (selectedId && !v.some(p => p.id === selectedId)) {
+    selectedPlaylistId.set(null);
+    try { localStorage.removeItem('selected_playlist_id'); } catch {}
+  }
+});
+export const selectedIds = writable<Set<string>>(new Set());
+export const activeSection = writable<SidebarSection>('downloads');
+export const filters = writable<Filters>({
+  genre: 'all',
+  source: 'all',
+  time: 'all',
+  search: '',
+});
 export const queue = writable<LibraryTrack[]>([]);
 
 function loadAutoPlay(): boolean {
@@ -112,7 +113,9 @@ function loadAutoPlay(): boolean {
 }
 
 export const autoPlayEnabled = writable<boolean>(loadAutoPlay());
-autoPlayEnabled.subscribe(v => { try { localStorage.setItem('auto_play', v ? 'on' : 'off'); } catch {} });
+autoPlayEnabled.subscribe(v => {
+  try { localStorage.setItem('auto_play', v ? 'on' : 'off'); } catch {}
+});
 
 export const isDragging = writable(false);
 export const draggedTrackIds = writable<string[]>([]);
@@ -222,7 +225,7 @@ export function removeTracks(ids: string[]) {
 }
 
 export function toggleFavorite(id: string) {
-  library.update(l => l.map(t => t.id === id ? { ...t, favorite: !t.favorite } : t);
+  library.update(l => l.map(t => t.id === id ? { ...t, favorite: !t.favorite } : t));
 }
 
 export function updatePlayCount(id: string) {
@@ -286,6 +289,18 @@ export function autoPlayTracks(): LibraryTrack[] {
     : lib;
 }
 
+/** When playback runs out of songs, start a randomized run from the library. */
+function playRandomSongs(): boolean {
+  let tracks = autoPlayTracks();
+  if (tracks.length === 0) tracks = get(library);
+  if (tracks.length === 0) return false;
+  const curId = get(currentTrack)?.id;
+  const pool = tracks.length > 1 && curId ? tracks.filter((t) => t.id !== curId) : tracks;
+  playAll([...pool].sort(() => Math.random() - 0.5));
+  lastPlaybackError.set('');
+  return true;
+}
+
 /** Toggle automatic advancement to the next song without interrupting the current one. */
 export function setAutoPlay(enabled: boolean): void {
   autoPlayEnabled.set(enabled);
@@ -318,6 +333,7 @@ skipRequest.subscribe(req => {
   skipRequest.set(null);
   const q = get(queue);
   if (!q.length) {
+    if (get(autoPlayEnabled) && playRandomSongs()) return;
     lastPlaybackError.set('No songs in queue to play');
     return;
   }
@@ -358,6 +374,7 @@ endOfTrack.subscribe(flag => {
     }
   }
   if (q.length === 0) {
+    if (get(autoPlayEnabled) && playRandomSongs()) return;
     isPlaying.set(false);
     return;
   }
@@ -382,6 +399,7 @@ endOfTrack.subscribe(flag => {
     if (repeatMode === 'all') {
       target = 0;
     } else {
+      if (playRandomSongs()) return;
       isPlaying.set(false);
       return;
     }
@@ -436,6 +454,43 @@ export function startDrag(trackIds: string[]) {
 export function endDrag() {
   isDragging.set(false);
   draggedTrackIds.set([]);
+}
+
+export function importTracks(tracks: LibraryTrack[]) {
+  library.update(l => {
+    const existingIds = new Set(l.map(t => t.id));
+    const novel = tracks.filter(t => !existingIds.has(t.id));
+    return [...l, ...novel];
+  });
+}
+
+/** Map a backend Song (camelCase) to the frontend LibraryTrack shape. */
+export function songToTrack(song: Song): LibraryTrack {
+  return {
+    id: song.id,
+    title: song.title,
+    artist: song.artist,
+    artwork: song.artwork ?? undefined,
+    duration: song.duration ? song.duration / 1000 : 0,
+    source: song.source,
+    sourceUrl: song.path,
+    addedAt: song.downloadedAt ?? new Date().toISOString(),
+    playCount: 0,
+    favorite: false,
+  };
+}
+
+/**
+ * Re-fetch the library from the backend (SQLite) and replace the store contents.
+ * Used after downloads complete / files are imported so new songs appear immediately.
+ */
+export async function refreshLibrary(): Promise<void> {
+  try {
+    const songs = await getLibrary();
+    library.set(songs.map(songToTrack));
+  } catch (err) {
+    console.error('Failed to refresh library:', err);
+  }
 }
 
 /* ──────────────────────────────────────────────────────────
