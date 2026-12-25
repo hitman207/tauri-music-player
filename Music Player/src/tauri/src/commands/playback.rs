@@ -78,12 +78,13 @@ fn probe_duration_ms(path: &str) -> u64 {
 }
 
 /// A `rodio::Source` backed directly by symphonia packet decode.
+///
 /// Packets come from the format reader one at a time and are decoded into an
 /// interleaved `i16` buffer that the iterator drains before refilling.
 /// Because the demuxer is kept alive, this source also supports
-packet-level seeking: the format reader jumps near the target and at
-most a packet or so of residual frames is decode-dropped, instead of
-decoding and discarding everything from the start of the file.
+/// packet-level seeking: the format reader jumps near the target and at
+/// most a packet or so of residual frames is decode-dropped, instead of
+/// decoding and discarding everything from the start of the file.
 struct SeekableSource {
     decoder: Box<dyn CoreDecoder>,
     format: Box<dyn FormatReader>,
@@ -121,10 +122,13 @@ impl SeekableSource {
             .clone();
         let track_id = track.id;
         let time_base = track.codec_params.time_base;
-        let total_duration = match (track.codec_params.time_base, track.codec_params.n_frames) {
-            (Some(tb), Some(n_frames)) => Some(Duration::from(tb.calc_time(n_frames))),
-            _ => None,
-        };
+        let total_duration =
+            match (track.codec_params.time_base, track.codec_params.n_frames) {
+                (Some(tb), Some(n_frames)) => {
+                    Some(Duration::from(tb.calc_time(n_frames)))
+                }
+                _ => None,
+            };
 
         let mut decoder = symphonia::default::get_codecs()
             .make(&track.codec_params, &DecoderOptions::default())
@@ -514,7 +518,7 @@ impl PlaybackEngine {
             sink.set_volume(self.volume);
         }
         let mut state = self.state.lock().unwrap();
-        state.volume = self.volume
+        state.volume = self.volume;
     }
 
     fn get_state(&self) -> PlaybackState {
@@ -650,6 +654,8 @@ impl PlaybackEngine {
         }
 
         // 6. Position model AFTER the swap (sink borrow released above).
+        // For fast seeks the position is the landed one, which may be up
+        // to a packet before (or, coarse, just past) the requested target.
         self.paused_duration = position;
         self.start_time = if was_playing {
             Some(Instant::now())
@@ -715,7 +721,7 @@ pub(crate) fn toggle_playback(app: &AppHandle) {
         Ok(guard) => guard,
         Err(e) => {
             eprintln!("toggle_playback: failed to lock playback engine: {}", e);
-            return
+            return;
         }
     };
     if let Some(engine) = engine_guard.as_mut() {
@@ -727,5 +733,127 @@ pub(crate) fn toggle_playback(app: &AppHandle) {
         }
     } else {
         eprintln!("toggle_playback: playback engine not initialized");
+    }
+}
+
+#[tauri::command]
+pub async fn play(
+    file_path: String,
+    engine: State<'_, PlaybackEngineState>,
+) -> Result<(), String> {
+    let mut engine_guard = engine.lock().unwrap();
+    if engine_guard.is_none() {
+        match PlaybackEngine::new() {
+            Ok(new_engine) => *engine_guard = Some(new_engine),
+            Err(e) => return Err(format!("Playback engine init failed: {}", e)),
+        }
+    }
+    if let Some(engine) = engine_guard.as_mut() {
+        engine.play_file(&file_path)
+    } else {
+        Err("Playback engine not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn pause(engine: State<'_, PlaybackEngineState>) -> Result<(), String> {
+    let mut engine_guard = engine.lock().unwrap();
+    if let Some(engine) = engine_guard.as_mut() {
+        engine.pause();
+        Ok(())
+    } else {
+        Err("Playback engine not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn resume(engine: State<'_, PlaybackEngineState>) -> Result<(), String> {
+    let mut engine_guard = engine.lock().unwrap();
+    if let Some(engine) = engine_guard.as_mut() {
+        engine.resume();
+        Ok(())
+    } else {
+        Err("Playback engine not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn stop(engine: State<'_, PlaybackEngineState>) -> Result<(), String> {
+    let mut engine_guard = engine.lock().unwrap();
+    if let Some(engine) = engine_guard.as_mut() {
+        engine.stop();
+        Ok(())
+    } else {
+        Err("Playback engine not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn set_volume(
+    volume: f32,
+    engine: State<'_, PlaybackEngineState>,
+) -> Result<(), String> {
+    let mut engine_guard = engine.lock().unwrap();
+    if let Some(engine) = engine_guard.as_mut() {
+        engine.set_volume(volume);
+        Ok(())
+    } else {
+        Err("Playback engine not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn get_volume(engine: State<'_, PlaybackEngineState>) -> Result<f32, String> {
+    let engine_guard = engine.lock().unwrap();
+    if let Some(engine) = engine_guard.as_ref() {
+        let state = engine.get_state();
+        Ok(state.volume)
+    } else {
+        Err("Playback engine not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn get_duration(engine: State<'_, PlaybackEngineState>) -> Result<u64, String> {
+    let engine_guard = engine.lock().unwrap();
+    if let Some(engine) = engine_guard.as_ref() {
+        let state = engine.get_state();
+        Ok(state.duration)
+    } else {
+        Err("Playback engine not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn get_position(engine: State<'_, PlaybackEngineState>) -> Result<u64, String> {
+    let engine_guard = engine.lock().unwrap();
+    if let Some(engine) = engine_guard.as_ref() {
+        let state = engine.get_state();
+        Ok(state.position)
+    } else {
+        Err("Playback engine not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn seek(
+    position: u64,
+    engine: State<'_, PlaybackEngineState>,
+) -> Result<(), String> {
+    let mut engine_guard = engine.lock().unwrap();
+    if let Some(engine) = engine_guard.as_mut() {
+        engine.seek(Duration::from_millis(position))
+    } else {
+        Err("Playback engine not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn get_state(engine: State<'_, PlaybackEngineState>) -> Result<PlaybackState, String> {
+    let engine_guard = engine.lock().unwrap();
+    if let Some(engine) = engine_guard.as_ref() {
+        Ok(engine.get_state())
+    } else {
+        Err("Playback engine not initialized".to_string())
     }
 }
