@@ -15,4 +15,5 @@
   --text-color: var(--text-primary, #f1f5f9);
   --panel-bg: var(--bg-secondary, #111827);
   --accent-color: var(--accent, #67e8f9);
+  --accent-contrast: var(--bg-color);
 }

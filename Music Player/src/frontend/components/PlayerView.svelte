@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { currentTrack, isPlaying } from '../stores/playerStore';
+  import { currentTrack, isPlaying, artworkSpin } from '../stores/playerStore';
   import PlayerControls from './PlayerControls.svelte';
 </script>
 
@@ -17,7 +17,7 @@
           </svg>
         </div>
       {/if}
-      {#if $isPlaying}
+      {#if $isPlaying && $artworkSpin}
         <div class="vinyl-grooves"></div>
       {/if}
     </div>

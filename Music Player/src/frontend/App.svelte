@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { get } from 'svelte/store';
   import { fade } from 'svelte/transition';
   import { listen, emitTo } from '@tauri-apps/api/event';
   import { invoke } from '@tauri-apps/api/core';
@@ -29,7 +30,11 @@
     toggleShuffle,
     cycleRepeat,
     densityPreset,
-    uiScale
+    uiScale,
+    accentColor,
+    startupView,
+    navStyle,
+    showNowPlayingBar
   } from './stores/playerStore';
 
   import PlayerView from './components/PlayerView.svelte';
@@ -38,8 +43,13 @@
   import SettingsModal from './components/SettingsModal.svelte';
   import { autoPlayEnabled, toggleAutoPlay, setAutoPlay } from './stores/libraryStore';
   import { loadTheme } from './lib/theme';
-  import { applyAppearance } from './lib/appearance';
+  import { applyAccent, applyAppearance } from './lib/appearance';
   import { truncateWords } from './lib/format';
+
+  // Read saved theme before the first reactive loadTheme() run so a reload keeps it.
+  const savedTheme = localStorage.getItem('theme');
+  if (savedTheme) currentTheme.set(savedTheme as any);
+  activeTab.set(get(startupView));
 
   // Reactive state based on playerStore
   $: theme = $playerStore.theme || 'zen';
@@ -48,11 +58,17 @@
 
   // Theme Manager: applies the active theme (shared util, persists + loads CSS)
   $: loadTheme(theme);
+  $: applyAccent($accentColor, theme);
   $: applyAppearance($densityPreset, $uiScale);
 
   // Keyboard Shortcuts Handler
   function handleKeyDown(e: KeyboardEvent) {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+    if (
+      get(isSettingsOpen) ||
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      e.target instanceof HTMLSelectElement
+    ) {
       return;
     }
 
@@ -99,9 +115,6 @@
   let unsubscribeAutoPlay: (() => void) | undefined;
 
   onMount(async () => {
-    const saved = localStorage.getItem('theme') || 'zen';
-    currentTheme.set(saved as any);
-
     window.addEventListener('keydown', handleKeyDown);
 
     // Mini panel (tray) integration: skip + settings forwarded from the mini panel window
@@ -148,7 +161,7 @@
   });
 </script>
 
-<div class="app-layout">
+<div class="app-layout" class:nav-icons={$navStyle === 'icons'} class:no-now-playing-bar={!$showNowPlayingBar}>
   <!-- Main Navigation Sidebar / Bar -->
   <nav class="app-nav">
     <div class="nav-brand">
@@ -229,7 +242,8 @@
     {/key}
   </main>
 
-  <!-- Global Now Playing Bar at Bottom — always present; controls/progress hidden in Player view -->
+  <!-- Global Now Playing Bar at Bottom — toggleable; controls/progress hidden in Player view -->
+  {#if $showNowPlayingBar}
   <footer class="now-playing-bar">
     <div class="song-preview">
       <div class="mini-artwork">
@@ -270,6 +284,7 @@
       </div>
     {/if}
   </footer>
+  {/if}
 
   <!-- Settings Modal Overlay -->
   {#if isSettings}
@@ -295,6 +310,10 @@
     width: 100vw;
     background: var(--bg-color);
     color: var(--text-color);
+  }
+
+  .app-layout.no-now-playing-bar {
+    grid-template-rows: 1fr;
   }
 
   /* Navigation Sidebar */
@@ -364,7 +383,7 @@
 
   .nav-btn.active {
     background: var(--accent-color);
-    color: var(--bg-color);
+    color: var(--accent-contrast);
     font-weight: 600;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
   }
@@ -504,7 +523,7 @@
 
   .play-btn-sm {
     background: var(--accent-color);
-    color: var(--bg-color);
+    color: var(--accent-contrast);
     border: none;
     font-size: 1.4rem;
   }
@@ -544,6 +563,15 @@
     height: 100%;
     background: var(--accent-color);
     border-radius: 3px;
+  }
+
+  @media (min-width: 769px) {
+    .app-layout.nav-icons { grid-template-columns: 5.5rem 1fr; }
+    .app-layout.nav-icons .app-nav { padding: 1.5rem 0.75rem; align-items: center; gap: 1.25rem; }
+    .app-layout.nav-icons .brand-title,
+    .app-layout.nav-icons .theme-indicator,
+    .app-layout.nav-icons .nav-btn .label { display: none; }
+    .app-layout.nav-icons .nav-btn { justify-content: center; padding: 0.9rem; }
   }
 
   @media (max-width: 768px) {
@@ -589,5 +617,7 @@
     .global-progress-wrapper {
       display: none;
     }
+    .app-layout.no-now-playing-bar { grid-template-rows: 1fr 70px; }
+    .app-layout.no-now-playing-bar .app-nav { grid-row: 2 / 3; }
   }
 </style>

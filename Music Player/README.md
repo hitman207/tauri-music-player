@@ -1,6 +1,6 @@
 # Tauri Music Player
 
-A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-source search, instant 15-second previews, Spotify-style playlists with mosaic covers, a system-tray mini-player, and 9 themes.
+A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-source search, instant 15-second previews, Spotify-style playlists with mosaic covers, a system-tray mini-player, and 10 themes.
 
 ![Player](screenshots/player.png)
 
@@ -40,7 +40,7 @@ A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-s
 
 - **Instant seeking** — packet-level seeking through symphonia (no re-decoding from the start of the file)
 - Cover art in the Player view, the footer bar, and the tray panel (embedded art is extracted lazily per track)
-- The global bottom bar shows now-playing info in every view; transport controls and progress appear in Library/Search and stay hidden in the Player view (full controls live in the Player itself)
+- The toggleable global bottom bar shows now-playing info in every view when enabled in Settings; transport controls and progress appear in Library/Search and stay hidden in the Player view (full controls live in the Player itself)
 - Default volume is 50%
 - **Close hides to the system tray** instead of quitting — playback keeps going
   - **Left-click the tray icon** to toggle a small mini-player panel (cover, title, prev/play/next, seek, volume, open-app and settings shortcuts)
@@ -49,9 +49,15 @@ A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-s
 
 ### Customization
 
-- **9 themes:** zen (default), retro, classic, dark, light, ocean, neon, forest, gold
-- **Density presets** in Settings → Appearance: Compact / Comfortable (default) / Spacious
-- **UI Scale slider** (90–125%) with live preview; Cancel reverts, Save persists
+- **10 themes:** zen (default), retro, classic, dark, light, ocean, neon, forest, gold, ember
+- **Accent color** in Settings → Appearance: Theme default, plus Cyan, Violet, Rose, Amber, Emerald, Blue, or Slate — recolors accent buttons, highlights, and progress fills, with light/dark variants so Light and Classic keep readable contrast
+- **Density presets** in Settings → Appearance: Compact / Comfortable (default) / Spacious, applied live
+- **UI Scale slider** (90–125%) with live preview; Cancel / Escape / backdrop click restores the saved density, scale, and accent, Save persists
+- **Spin artwork while playing** toggle in Appearance (on by default) — spins the groove ring over the artwork while a track plays
+- **Startup view** in Settings → General: Player (default), Library, or Search — applies on the next launch
+- **Navigation style** in General: Full labels or Icons only for the side navigation on desktop-width windows (mobile bottom navigation is unchanged)
+- **Show now playing bar** in General (on by default) — turn it off to hide the bottom now-playing bar and give its space back to the view
+- **Settings dialog** is larger and responsive: ~64rem max width, fixed height capped at 46rem or 90vh with scrollable content, and tabs become a horizontal strip on narrow windows
 - **Search** tab: language, region, uploaded-after date, safe search, and music-only filters
 
 ## Screenshots
@@ -75,6 +81,7 @@ The screenshot above shows the Player in the default **Zen** theme. Library, Sea
 
 - **Windows** desktop with the **WebView2 runtime** (preinstalled on Windows 11)
 - **Rust toolchain** and **Node 18+** — only needed to build from source
+- **Node 22.18+** to run the frontend tests (`npm test`) — they import the TypeScript helpers directly
 - For downloads, search, and previews only:
   - [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on `PATH`
   - [`ffmpeg`](https://ffmpeg.org/) on `PATH`
@@ -128,7 +135,7 @@ Music Player/
     │   ├── stores/         # player + library state
     │   ├── commands/       # typed Tauri command wrappers
     │   ├── lib/            # theme + appearance helpers
-    │   ├── public/themes/  # the 9 theme stylesheets
+    │   ├── public/themes/  # the 10 theme stylesheets
     │   └── themes/         # alias variables with zen fallbacks
     └── tauri/              # Rust backend + config + icons
         ├── capabilities/

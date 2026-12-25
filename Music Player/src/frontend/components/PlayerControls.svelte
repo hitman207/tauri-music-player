@@ -628,7 +628,7 @@
 
   .control-btn.active {
     background: var(--accent-color);
-    color: var(--bg-color);
+    color: var(--accent-contrast);
     border-color: var(--accent-color);
   }
 
@@ -732,7 +732,7 @@
     width: 16px;
     height: 16px;
     background: var(--accent-color);
-    color: var(--bg-color);
+    color: var(--accent-contrast);
     border-radius: 50%;
     font-size: 0.625rem;
     font-weight: 700;

@@ -738,18 +738,19 @@
   .clear-btn, .search-btn { display: flex; align-items: center; justify-content: center; flex: none; border: none; cursor: pointer; border-radius: 999px; transition: background 0.2s, color 0.2s, opacity 0.2s; }
   .clear-btn { background: transparent; color: var(--search-text-color); opacity: 0.7; padding: 0.35rem; }
   .clear-btn:hover { background: var(--search-hover); opacity: 1; }
-  .search-btn { background: var(--search-primary); color: white; padding: 0.5rem; }
+  .search-btn { background: var(--search-primary); color: var(--accent-contrast); padding: 0.5rem; }
   .search-btn:hover { background: var(--search-secondary); }
   .clear-btn:focus-visible, .search-btn:focus-visible, .source-tab:focus-visible, .view-toggle:focus-visible, .action-btn:focus-visible, .preview-btn:focus-visible, .queue-cancel:focus-visible { outline: 2px solid var(--search-primary); outline-offset: 2px; }
   .source-tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; background: var(--search-panel-bg); border: 1px solid var(--search-border-color); padding: 0.25rem; border-radius: 999px; }
   .source-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.5rem; background: transparent; border: none; color: var(--search-text-color); opacity: 0.75; padding: var(--space-1) var(--space-2); border-radius: 999px; cursor: pointer; font-size: 0.875rem; font-weight: 600; transition: background 0.2s, color 0.2s, opacity 0.2s; }
   .source-tab:hover:not(.active) { background: var(--search-hover); opacity: 1; }
-  .source-tab.active { background: var(--search-primary); color: white; opacity: 1; }
+  .source-tab.active { background: var(--search-primary); color: var(--accent-contrast); opacity: 1; }
   .source-tab.youtube.active { background: #ff0000; }
   .source-tab.soundcloud.active { background: #ff5500; }
   .source-tab.bilibili.active { background: #00aeec; }
   .source-tab.niconico.active { background: #ff007c; }
   .source-tab.local.active { background: var(--search-success); }
+  .source-tab.youtube.active, .source-tab.soundcloud.active, .source-tab.bilibili.active, .source-tab.niconico.active, .source-tab.local.active { color: white; }
   .source-tab.grid.active { background: var(--search-secondary); }
   .tab-label { pointer-events: none; }
   .search-status { display: flex; align-items: center; justify-content: center; gap: 0.6rem; padding: var(--space-2) var(--space-2); margin-bottom: 1rem; border-radius: 0.75rem; background: var(--search-panel-bg); border: 1px solid var(--search-border-color); color: var(--search-text-color); text-align: center; }
@@ -791,7 +792,7 @@
   .preview-btn { position: absolute; inset: 0; background: transparent; border: none; cursor: pointer; display: grid; place-items: center; padding: 0; }
   .preview-overlay { display: flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: white; font-size: 1rem; line-height: 1; pointer-events: none; transition: background 0.2s; }
   .list-thumbnail .preview-overlay { width: 2rem; height: 2rem; font-size: 0.8rem; }
-  .preview-btn:hover .preview-overlay { background: var(--search-primary); }
+  .preview-btn:hover .preview-overlay { background: var(--search-primary); color: var(--accent-contrast); }
   .preview-btn:disabled { cursor: default; }
   .result-card.preview-active, .result-list-item.preview-active { border-color: var(--search-primary); }
   .source-badge, .duration-badge { position: absolute; z-index: 1; background: rgba(0, 0, 0, 0.6); color: white; padding: 0.2rem 0.5rem; border-radius: 999px; font-size: 0.65rem; font-weight: 700; line-height: 1.2; }
@@ -808,7 +809,7 @@
   .result-actions { padding: 0 0.85rem 0.85rem; margin-top: auto; }
   .result-list-item .result-actions { padding: 0; margin-top: 0; flex: none; }
   .action-btn { display: flex; align-items: center; justify-content: center; gap: 0.25rem; background: transparent; border: 1px solid var(--search-border-color); border-radius: 0.6rem; padding: 0.25rem 0.5rem; color: var(--search-text-color); cursor: pointer; font-size: 0.75rem; transition: background 0.2s, border-color 0.2s, color 0.2s; }
-  .action-btn.download-btn { width: 100%; background: var(--search-primary); border-color: var(--search-primary); color: white; padding: var(--space-1) var(--space-2); font-size: 0.85rem; font-weight: 600; }
+  .action-btn.download-btn { width: 100%; background: var(--search-primary); border-color: var(--search-primary); color: var(--accent-contrast); padding: var(--space-1) var(--space-2); font-size: 0.85rem; font-weight: 600; }
   .result-list-item .action-btn.download-btn { width: auto; }
   .action-btn.download-btn:hover { background: var(--search-secondary); border-color: var(--search-secondary); }
   .download-queue { position: sticky; bottom: var(--space-2); z-index: 20; margin-top: var(--space-3); margin-bottom: var(--space-2); padding: var(--space-2); background: var(--search-card-bg); border-radius: 0.9rem; border: 1px solid var(--search-card-border); box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.35); max-height: 42vh; overflow-y: auto; }

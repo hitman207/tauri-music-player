@@ -12,7 +12,7 @@ The full application, source, and documentation live in [`Music Player/`](Music%
 - **15-second previews** that are cached and prefetched on hover/focus — repeat previews start instantly
 - **Library & playlists** with Spotify-style mosaic covers, drag-and-drop import, and export to a folder you choose
 - **Player & system tray** with instant seeking, cover art, and a mini-player that keeps playing when the window is hidden
-- **9 themes** plus density presets and a UI scale slider
+- **10 themes** plus accent colors, density presets, a UI scale slider, and layout options
 
 See the [full README](Music%20Player/README.md) for features, setup, and build instructions.
 
@@ -35,5 +35,5 @@ The release exe is written to `Music Player/src/tauri/target/release/tauri-music
 ## Requirements
 
 - Windows with the WebView2 runtime
-- Rust toolchain and Node 18+ (to build from source)
+- Rust toolchain and Node 18+ (to build from source; Node 22.18+ to run `npm test`)
 - `yt-dlp` and `ffmpeg` on `PATH` for search, downloads, and previews — playing local files needs neither

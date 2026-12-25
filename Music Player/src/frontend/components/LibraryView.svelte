@@ -1188,7 +1188,7 @@
 
   .section-tab.active {
     background: var(--accent-color);
-    color: var(--bg-color);
+    color: var(--accent-contrast);
   }
 
   .section-tab-icon {
@@ -1381,7 +1381,7 @@
     border-radius: 50%;
     border: none;
     background: var(--accent-color);
-    color: var(--bg-color);
+    color: var(--accent-contrast);
     font-size: 1rem;
     cursor: pointer;
     opacity: 0;
@@ -1521,7 +1521,7 @@
     border-radius: 50%;
     border: none;
     background: var(--accent-color);
-    color: var(--bg-color);
+    color: var(--accent-contrast);
     font-size: 1.15rem;
     cursor: pointer;
     transition: transform .12s, background .15s, opacity .15s;
@@ -1606,7 +1606,7 @@
   .btn.primary {
     background: var(--accent-color);
     border-color: var(--accent-color);
-    color: var(--bg-color);
+    color: var(--accent-contrast);
     font-weight: 600;
   }
 

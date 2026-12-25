@@ -1,14 +1,34 @@
 import { writable, derived, get } from 'svelte/store';
 import { listen } from '@tauri-apps/api/event';
-import { playTrack as playTrackCmd, pauseTrack as pauseTrackCmd, resumeTrack as resumeTrackCmd, setVolume as setVolumeCmd, seekTo as seekToCmd, stopTrack as stopTrackCmd, getPlaybackState, type PlaybackState } from '../commands/playback';
+import {
+  playTrack as playTrackCmd,
+  pauseTrack as pauseTrackCmd,
+  resumeTrack as resumeTrackCmd,
+  setVolume as setVolumeCmd,
+  seekTo as seekToCmd,
+  stopTrack as stopTrackCmd,
+  getPlaybackState,
+  type PlaybackState,
+} from '../commands/playback';
 import { previewTrack as previewTrackCmd } from '../commands/download';
 import { getSongArtwork, getLibrary, type Song } from '../commands/library';
 import {
+  isAccentColor,
   isDensityPreset,
+  isNavStyle,
+  isStartupView,
   normalizeUiScale,
+  readAccentColor,
+  readArtworkSpin,
   readDensityPreset,
+  readNavStyle,
+  readShowNowPlayingBar,
+  readStartupView,
   readUiScale,
+  type AccentColor,
   type DensityPreset,
+  type NavStyle,
+  type StartupView,
 } from '../lib/appearance';
 
 export type Theme = 'retro' | 'classic' | 'zen' | 'dark' | 'light' | 'ocean' | 'neon' | 'forest' | 'gold' | 'ember';
@@ -34,6 +54,27 @@ let togglePending = false;
 let seekSeq = 0;
 let seekChain: Promise<void> = Promise.resolve();
 let seekPending = false;
+
+// Settings stores (persisted to localStorage)
+export const musicFolder = writable<string>(localStorage.getItem('music_folder') || '~/Music');
+export const downloadLocation = writable<string>(localStorage.getItem('download_location') || '~/Downloads/Music');
+export const playbackEngine = writable<'rodio' | 'cpal'>((localStorage.getItem('playback_engine') as 'rodio' | 'cpal') || 'rodio');
+export const searchSources = writable<{ youtube: boolean; soundcloud: boolean; local: boolean }>(
+  JSON.parse(localStorage.getItem('search_sources') || JSON.stringify({ youtube: true, soundcloud: true, local: true }))
+);
+export const audioQuality = writable<'low' | 'normal' | 'high' | 'lossless'>((localStorage.getItem('audio_quality') as 'low' | 'normal' | 'high' | 'lossless') || 'high');
+export const searchLanguage = writable<string>(localStorage.getItem('search_language') || '');
+export const searchRegion = writable<string>(localStorage.getItem('search_region') || '');
+export const searchSafeSearch = writable<boolean>(localStorage.getItem('search_safe_search') === 'true');
+export const searchDateAfter = writable<string>(localStorage.getItem('search_date_after') || '');
+export const searchMusicOnly = writable<boolean>(localStorage.getItem('search_music_only') === 'true');
+export const densityPreset = writable<DensityPreset>(readDensityPreset());
+export const uiScale = writable<number>(readUiScale());
+export const accentColor = writable<AccentColor>(readAccentColor());
+export const artworkSpin = writable<boolean>(readArtworkSpin());
+export const startupView = writable<StartupView>(readStartupView());
+export const navStyle = writable<NavStyle>(readNavStyle());
+export const showNowPlayingBar = writable<boolean>(readShowNowPlayingBar());
 
 export interface PlayableTrack {
   id: string;
@@ -67,6 +108,11 @@ export function saveSettings(settings: {
   searchSafeSearch?: boolean;
   searchDateAfter?: string;
   searchMusicOnly?: boolean;
+  accentColor?: AccentColor;
+  artworkSpin?: boolean;
+  startupView?: StartupView;
+  navStyle?: NavStyle;
+  showNowPlayingBar?: boolean;
 }) {
   if (settings.musicFolder !== undefined) {
     musicFolder.set(settings.musicFolder);
@@ -117,6 +163,26 @@ export function saveSettings(settings: {
     searchMusicOnly.set(settings.searchMusicOnly);
     localStorage.setItem('search_music_only', String(settings.searchMusicOnly));
   }
+  if (settings.accentColor !== undefined && isAccentColor(settings.accentColor)) {
+    accentColor.set(settings.accentColor);
+    localStorage.setItem('ui_accent', settings.accentColor);
+  }
+  if (settings.artworkSpin !== undefined) {
+    artworkSpin.set(settings.artworkSpin);
+    localStorage.setItem('ui_artwork_spin', String(settings.artworkSpin));
+  }
+  if (settings.startupView !== undefined && isStartupView(settings.startupView)) {
+    startupView.set(settings.startupView);
+    localStorage.setItem('ui_startup_view', settings.startupView);
+  }
+  if (settings.navStyle !== undefined && isNavStyle(settings.navStyle)) {
+    navStyle.set(settings.navStyle);
+    localStorage.setItem('ui_nav_style', settings.navStyle);
+  }
+  if (settings.showNowPlayingBar !== undefined) {
+    showNowPlayingBar.set(settings.showNowPlayingBar);
+    localStorage.setItem('ui_show_now_playing_bar', String(settings.showNowPlayingBar));
+  }
 }
 
 export function resetSettings() {
@@ -140,12 +206,22 @@ export function resetSettings() {
   searchSafeSearch.set(false);
   searchDateAfter.set('');
   searchMusicOnly.set(false);
+  accentColor.set('default');
+  artworkSpin.set(true);
+  startupView.set('player');
+  navStyle.set('full');
+  showNowPlayingBar.set(true);
 
   localStorage.setItem('search_language', '');
   localStorage.setItem('search_region', '');
   localStorage.setItem('search_safe_search', 'false');
   localStorage.setItem('search_date_after', '');
   localStorage.setItem('search_music_only', 'false');
+  localStorage.setItem('ui_accent', 'default');
+  localStorage.setItem('ui_artwork_spin', 'true');
+  localStorage.setItem('ui_startup_view', 'player');
+  localStorage.setItem('ui_nav_style', 'full');
+  localStorage.setItem('ui_show_now_playing_bar', 'true');
 }
 
 export const playerStore = derived(
@@ -172,6 +248,14 @@ export const progress = derived(
     if ($duration === 0) return 0;
     return ($currentTime / $duration) * 100;
   }
+);
+
+export const formattedCurrentTime = derived(currentTime, ($currentTime) =>
+  formatTime($currentTime)
+);
+
+export const formattedDuration = derived(duration, ($duration) =>
+  formatTime($duration)
 );
 
 function formatTime(seconds: number): string {
