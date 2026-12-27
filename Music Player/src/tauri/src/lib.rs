@@ -15,15 +15,7 @@ pub fn run() {
             }
         }))
         .on_menu_event(|app, event| commands::tray::handle_menu_event(app, event))
-        .on_window_event(|window, event| {
-            // Mini loses focus -> destroy its WebView2 so it does not stay resident.
-            if let tauri::WindowEvent::Focused(false) = event {
-                if window.label() == "mini" {
-                    let _ = window.destroy();
-                    commands::tray::trim_working_set();
-                }
-            }
-        })
+        .on_window_event(|window, event| commands::tray::handle_window_event(window, event))
         .invoke_handler(tauri::generate_handler![
             // Search
             commands::search::search,

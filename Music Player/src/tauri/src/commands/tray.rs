@@ -1,6 +1,12 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+
+/// Set once the mini webview receives focus while visible. WebView2 emits a
+/// synthetic focus-loss during window show/activation; without this gate the
+/// `Focused(false)` handler would destroy the panel before it ever stays visible.
+static MINI_ARMED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(windows)]
 mod working_set {
@@ -133,6 +139,7 @@ fn ensure_mini_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(mini) = app.get_webview_window("mini") {
         return Ok(mini);
     }
+    MINI_ARMED.store(false, Ordering::SeqCst);
     tauri::WebviewWindowBuilder::new(app, "mini", tauri::WebviewUrl::App("index.html".into()))
         .title("")
         .inner_size(336.0, 320.0)
@@ -145,9 +152,33 @@ fn ensure_mini_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         .always_on_top(true)
         .skip_taskbar(true)
         .visible(false)
-        .focused(true)
+        // Hidden at build: wry would MoveFocus the webview and emit a spurious
+        // GotFocus/LostFocus pair while the window is not shown yet.
+        .focused(false)
         .build()
         .map_err(|e| e.to_string())
+}
+
+/// Dismiss the mini panel when it genuinely loses focus (user clicked elsewhere),
+/// freeing its WebView2. Focus loss before it was ever shown+focused is ignored.
+pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if window.label() != "mini" {
+        return;
+    }
+    match event {
+        tauri::WindowEvent::Focused(true) => {
+            if window.is_visible().unwrap_or(false) {
+                MINI_ARMED.store(true, Ordering::SeqCst);
+            }
+        }
+        tauri::WindowEvent::Focused(false) => {
+            if MINI_ARMED.swap(false, Ordering::SeqCst) && window.is_visible().unwrap_or(false) {
+                let _ = window.destroy();
+                trim_working_set();
+            }
+        }
+        _ => {}
+    }
 }
 
 fn present_mini(
