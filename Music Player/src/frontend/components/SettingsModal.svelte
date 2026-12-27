@@ -19,6 +19,7 @@
     startupView,
     navStyle,
     showNowPlayingBar,
+    uiSkin,
     saveSettings,
     type Theme
   } from '../stores/playerStore';
@@ -32,10 +33,12 @@
     ACCENT_COLORS,
     STARTUP_VIEWS,
     NAV_STYLES,
+    UI_SKINS,
     type DensityPreset,
     type AccentColor,
     type StartupView,
-    type NavStyle
+    type NavStyle,
+    type UiSkin
   } from '../lib/appearance';
 
   let currentTab: 'general' | 'playback' | 'appearance' | 'sources' | 'search' = 'general';
@@ -59,6 +62,7 @@
   let localStartupView: StartupView = 'player';
   let localNavStyle: NavStyle = 'full';
   let localShowNowPlayingBar = true;
+  let localUiSkin: UiSkin = 'studio';
   let dialogEl: HTMLDivElement;
   let returnFocus: HTMLElement | null = null;
 
@@ -81,6 +85,7 @@
     localStartupView = get(startupView);
     localNavStyle = get(navStyle);
     localShowNowPlayingBar = get(showNowPlayingBar);
+    localUiSkin = get(uiSkin);
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialogEl?.focus();
   });
@@ -150,7 +155,8 @@
       artworkSpin: localArtworkSpin,
       startupView: localStartupView,
       navStyle: localNavStyle,
-      showNowPlayingBar: localShowNowPlayingBar
+      showNowPlayingBar: localShowNowPlayingBar,
+      uiSkin: localUiSkin
     });
     // Persist + load the theme stylesheet (shared util) and sync the store
     loadTheme(localTheme);
@@ -177,6 +183,7 @@
     localStartupView = 'player';
     localNavStyle = 'full';
     localShowNowPlayingBar = true;
+    localUiSkin = 'studio';
     applyAppearance('comfortable', 100);
     applyAccent('default', get(currentTheme));
   }
@@ -431,6 +438,33 @@
 
         {:else if currentTab === 'appearance'}
           <div class="space-y-6" in:fade>
+            <div>
+              <span class="block text-sm font-semibold mb-3 opacity-80">Interface style</span>
+              <div class="grid gap-3 md:grid-cols-2" role="group" aria-label="Interface style">
+                {#each UI_SKINS as skin}
+                  <button
+                    type="button"
+                    on:click={() => localUiSkin = skin.id}
+                    aria-pressed={localUiSkin === skin.id}
+                    class="flex items-start gap-3 p-4 min-w-0 text-left rounded-xl border-2 transition-all {localUiSkin === skin.id ? 'border-[var(--accent-color)] bg-[var(--accent-faint)]' : 'border-[var(--border-color,#1e293b)] bg-[var(--bg-color)] hover:border-[var(--accent-color)]'}"
+                  >
+                    <span class="min-w-0 flex-1">
+                      <span class="block text-sm font-bold">{skin.label}</span>
+                      <span class="block text-[10px] opacity-60 mt-0.5">{skin.description}</span>
+                    </span>
+                    {#if localUiSkin === skin.id}
+                      <span class="shrink-0 bg-[var(--accent-color)] text-[var(--accent-contrast)] rounded-full p-0.5 shadow-sm" in:scale>
+                        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+                          <path d="M20 6L9 17l-5-5" />
+                        </svg>
+                      </span>
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+              <p class="mt-1 text-[10px] opacity-50">Applies after saving.</p>
+            </div>
+
             <div>
               <span class="block text-sm font-semibold mb-3 opacity-80">Choose Theme</span>
               <div class="grid grid-cols-3 lg:grid-cols-5 gap-3">

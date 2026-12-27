@@ -2,34 +2,27 @@ mod commands;
 mod models;
 
 use commands::register_commands;
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            app.dialog()
-                .message("Music Player is already running in the background. Only one instance can run at a time.")
-                .title("Already Running")
-                .kind(MessageDialogKind::Warning)
-                .buttons(MessageDialogButtons::Ok)
-                .show(|_| {});
+            if let Err(e) = commands::tray::show_main_window_inner(app) {
+                eprintln!("single-instance: failed to show main window: {}", e);
+            }
         }))
         .on_menu_event(|app, event| commands::tray::handle_menu_event(app, event))
-        .on_window_event(|window, event| match event {
-            tauri::WindowEvent::CloseRequested { api, .. }
-                if window.label() == "main" || window.label() == "mini" =>
-            {
-                api.prevent_close();
-                let _ = window.hide();
+        .on_window_event(|window, event| {
+            // Mini loses focus -> destroy its WebView2 so it does not stay resident.
+            if let tauri::WindowEvent::Focused(false) = event {
+                if window.label() == "mini" {
+                    let _ = window.destroy();
+                    commands::tray::trim_working_set();
+                }
             }
-            tauri::WindowEvent::Focused(false) if window.label() == "mini" => {
-                let _ = window.hide();
-            }
-            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             // Search
@@ -52,6 +45,8 @@ pub fn run() {
             commands::playback::get_position,
             commands::playback::seek,
             commands::playback::get_state,
+            commands::playback::set_playback_queue,
+            commands::playback::skip_track,
             // Library
             commands::library::scan_folder,
             commands::library::add_to_library,
@@ -76,6 +71,15 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|_app_handle, event| {
+        // Closing the last window destroys it; keep running in the tray with playback alive.
+        // A programmatic exit (tray Quit -> app.exit(0)) carries code Some(n) and is not blocked.
+        if let tauri::RunEvent::ExitRequested { api, code: None, .. } = event {
+            api.prevent_exit();
+            commands::tray::trim_working_set();
+        }
+    });
 }

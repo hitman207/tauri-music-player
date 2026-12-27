@@ -35,3 +35,16 @@ export async function seekTo(positionMs: number): Promise<void> {
 export async function getPlaybackState(): Promise<PlaybackState> {
   return invoke<PlaybackState>('get_state');
 }
+
+export async function setPlaybackQueue(
+  paths: string[],
+  repeat: 'off' | 'all' | 'one',
+  shuffle: boolean,
+  autoplay: boolean
+): Promise<void> {
+  return invoke('set_playback_queue', { paths, repeat, shuffle, autoplay });
+}
+
+export async function skipTrack(direction: 'next' | 'prev'): Promise<void> {
+  return invoke('skip_track', { direction });
+}

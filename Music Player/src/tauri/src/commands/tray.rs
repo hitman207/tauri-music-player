@@ -2,6 +2,34 @@ use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
+#[cfg(windows)]
+mod working_set {
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+    }
+
+    #[link(name = "psapi")]
+    extern "system" {
+        fn EmptyWorkingSet(h_process: *mut c_void) -> i32;
+    }
+
+    pub fn trim() {
+        // SAFETY: both calls only touch this process's working set; failure is harmless.
+        unsafe {
+            let _ = EmptyWorkingSet(GetCurrentProcess());
+        }
+    }
+}
+
+/// Best-effort trim of this process's working set after WebViews are destroyed.
+pub fn trim_working_set() {
+    #[cfg(windows)]
+    working_set::trim();
+}
+
 fn build_tray_menu<R: tauri::Runtime>(
     app: &AppHandle<R>,
     autoplay_on: bool,
@@ -74,22 +102,64 @@ pub fn init_tray(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Toggle the mini panel: hide it if visible, otherwise position it at
+/// Toggle the mini panel: destroy it if visible, otherwise create/position it at
 /// the bottom-right of the relevant monitor and show it. `click_pos` is
 /// the (physical) tray-click position, used to pick the monitor.
 pub fn toggle_mini_positioned(app: &AppHandle, click_pos: Option<(f64, f64)>) {
-    let Some(mini) = app.get_webview_window("mini") else {
+    if let Some(mini) = app.get_webview_window("mini") {
+        if mini.is_visible().unwrap_or(false) {
+            let _ = mini.destroy();
+            trim_working_set();
+        } else {
+            let _ = present_mini(app, &mini, click_pos);
+        }
         return;
-    };
-
-    if mini.is_visible().unwrap_or(false) {
-        let _ = mini.hide();
-    } else {
-        position_mini(app, &mini, click_pos);
-        let _ = mini.show();
-        let _ = mini.unminimize();
-        let _ = mini.set_focus();
     }
+
+    // Create off the event-loop thread: WebView2 creation deadlocks on Windows
+    // when invoked synchronously from a main-thread menu/tray/single-instance callback.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = ensure_mini_window(&app).and_then(|mini| present_mini(&app, &mini, click_pos));
+        if let Err(e) = result {
+            eprintln!("toggle_mini_positioned: failed to open mini window: {}", e);
+        }
+    });
+}
+
+/// Lazily build the mini window (it is not declared in tauri.conf.json so no
+/// WebView2 stays resident while the panel is closed).
+fn ensure_mini_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+    if let Some(mini) = app.get_webview_window("mini") {
+        return Ok(mini);
+    }
+    tauri::WebviewWindowBuilder::new(app, "mini", tauri::WebviewUrl::App("index.html".into()))
+        .title("")
+        .inner_size(336.0, 320.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .transparent(false)
+        .shadow(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .focused(true)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn present_mini(
+    app: &AppHandle,
+    mini: &WebviewWindow,
+    click_pos: Option<(f64, f64)>,
+) -> Result<(), String> {
+    position_mini(app, mini, click_pos);
+    mini.show().map_err(|e| e.to_string())?;
+    mini.unminimize().map_err(|e| e.to_string())?;
+    mini.set_focus().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Position `mini` in the bottom-right corner of its monitor's work
@@ -133,27 +203,27 @@ fn position_mini(app: &AppHandle, mini: &WebviewWindow, click_pos: Option<(f64, 
 
 #[tauri::command]
 pub async fn toggle_mini_panel(app: AppHandle) -> Result<bool, String> {
-    let mini = app
-        .get_webview_window("mini")
-        .ok_or_else(|| "mini window not found".to_string())?;
-
-    if mini.is_visible().unwrap_or(false) {
-        mini.hide().map_err(|e| e.to_string())?;
-        Ok(false)
-    } else {
-        position_mini(&app, &mini, None);
-        mini.show().map_err(|e| e.to_string())?;
-        mini.unminimize().map_err(|e| e.to_string())?;
-        mini.set_focus().map_err(|e| e.to_string())?;
-        Ok(true)
+    if let Some(mini) = app.get_webview_window("mini") {
+        if mini.is_visible().unwrap_or(false) {
+            mini.destroy().map_err(|e| e.to_string())?;
+            trim_working_set();
+            return Ok(false);
+        }
+        present_mini(&app, &mini, None)?;
+        return Ok(true);
     }
+
+    let mini = ensure_mini_window(&app)?;
+    present_mini(&app, &mini, None)?;
+    Ok(true)
 }
 
 #[tauri::command]
 pub async fn hide_mini_panel(app: AppHandle) -> Result<(), String> {
-    // Idempotent: hiding a panel that does not exist yet is a no-op.
+    // Idempotent: destroying a panel that does not exist is a no-op.
     if let Some(mini) = app.get_webview_window("mini") {
-        mini.hide().map_err(|e| e.to_string())?;
+        mini.destroy().map_err(|e| e.to_string())?;
+        trim_working_set();
     }
     Ok(())
 }
@@ -172,17 +242,47 @@ pub async fn show_main_window(app: AppHandle) -> Result<(), String> {
     show_main_window_inner(&app)
 }
 
-fn show_main_window_inner(app: &AppHandle) -> Result<(), String> {
-    if let Some(mini) = app.get_webview_window("mini") {
-        let _ = mini.hide();
-    }
-
-    let main = app
-        .get_webview_window("main")
-        .ok_or_else(|| "main window not found".to_string())?;
+/// Create the main window if it was destroyed, then show and focus it.
+/// Call from a non-event-loop thread on Windows (WebView2 creation deadlocks otherwise).
+pub fn ensure_main_window(app: &AppHandle) -> Result<(), String> {
+    let main = match app.get_webview_window("main") {
+        Some(main) => main,
+        None => tauri::WebviewWindowBuilder::new(
+            app,
+            "main",
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("Music Player")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(1024.0, 700.0)
+        .resizable(true)
+        .build()
+        .map_err(|e| e.to_string())?,
+    };
     main.show().map_err(|e| e.to_string())?;
     main.unminimize().map_err(|e| e.to_string())?;
     main.set_focus().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn show_main_window_inner(app: &AppHandle) -> Result<(), String> {
+    if let Some(mini) = app.get_webview_window("mini") {
+        let _ = mini.destroy();
+        trim_working_set();
+    }
+
+    if app.get_webview_window("main").is_some() {
+        return ensure_main_window(app);
+    }
+
+    // Recreate off the event-loop thread: WebView2 window creation deadlocks on
+    // Windows when called from a main-thread callback (menu, tray, single-instance).
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = ensure_main_window(&app) {
+            eprintln!("show_main_window_inner: failed to create main window: {}", e);
+        }
+    });
     Ok(())
 }
 

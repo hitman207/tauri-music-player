@@ -1,10 +1,10 @@
 # Tauri Music Player
 
-A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-source search, instant 15-second previews, Spotify-style playlists with mosaic covers, a system-tray mini-player, and 10 themes.
+A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-source search, instant 15-second previews, Spotify-style playlists with mosaic covers, a memory-friendly system-tray mini-player, and 10 themes.
 
-![Player](screenshots/player.png)
+![Studio Player](screenshots/player.jpg)
 
-*Player view in the default Zen theme, with cover art and centered playback controls.*
+*Studio UI (the default) in the Zen theme, playing a track in the full Player view. Switch between Studio and Classic in Settings → Appearance.*
 
 ## Features
 
@@ -19,7 +19,9 @@ A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-s
 
 ### Search & Preview
 
-- Search **YouTube**, **SoundCloud**, **Bilibili**, and **Niconico** from source tabs, with cover thumbnails on every result
+- Search **YouTube**, **SoundCloud**, **Bilibili**, **Niconico**, and local files with cover thumbnails on every result
+  - **Studio Search** opens with an editorial hero: integrated search field, source chips, and library/playlist/queue cards
+  - **Classic Search** keeps the compact source tabs and search bar
 - **Advanced query field** for any yt-dlp search prefix (e.g. `ytsearch20:lofi`), collapsible so it stays out of the way
 - **Filters:** length (any / <3 min / 3–10 min / >10 min), result count (10/20/30), and sort by relevance, upload date, views, title, or length
 - **Search settings** in Settings → Search: language, region, uploaded-after date, safe search, and music-only filters (best-effort — some sites ignore them)
@@ -42,15 +44,18 @@ A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-s
 - Cover art in the Player view, the footer bar, and the tray panel (embedded art is extracted lazily per track)
 - The toggleable global bottom bar shows now-playing info in every view when enabled in Settings; transport controls and progress appear in Library/Search and stay hidden in the Player view (full controls live in the Player itself)
 - Default volume is 50%
-- **Close hides to the system tray** instead of quitting — playback keeps going
-  - **Left-click the tray icon** to toggle a small mini-player panel (cover, title, prev/play/next, seek, volume, open-app and settings shortcuts)
-  - **Right-click menu:** Open Music Player · Play/Pause · Quit
+- **Memory-friendly background playback** — closing the window still hides the app to the system tray and keeps playback, queue, and auto-advance running, but tears down the main WebView2 UI so no browser processes stay in memory. The Rust process typically settles under 10 MB working set; reopening from the tray or launching the app again recreates the window on the current track and position
+  - **Left-click the tray icon** to toggle a small mini-player panel (cover, title, Auto Play toggle, prev/play/next, seek, volume, open-app and settings shortcuts); the panel is created on demand and destroyed when hidden
+  - **Right-click menu:** Open Music Player · Auto Play: On/Off · Play/Pause · Quit
 - The release build is a GUI-subsystem executable — launching it never opens a terminal
 
 ### Customization
 
+- **Two interface styles** in Settings → Appearance:
+  - **Studio (default)** — editorial top navigation, theme-aware surfaces and accents, the search hero on the Search tab, and the full classic Player view on the Player tab
+  - **Classic** — the original sidebar layout
 - **10 themes:** zen (default), retro, classic, dark, light, ocean, neon, forest, gold, ember
-- **Accent color** in Settings → Appearance: Theme default, plus Cyan, Violet, Rose, Amber, Emerald, Blue, or Slate — recolors accent buttons, highlights, and progress fills, with light/dark variants so Light and Classic keep readable contrast
+- **Accent color** in Settings → Appearance: Theme default, plus Cyan, Violet, Rose, Amber, Emerald, Blue, or Slate — recolors accent buttons, highlights, progress fills, and Studio's theme-aware surfaces, with light/dark variants so Light and Classic keep readable contrast
 - **Density presets** in Settings → Appearance: Compact / Comfortable (default) / Spacious, applied live
 - **UI Scale slider** (90–125%) with live preview; Cancel / Escape / backdrop click restores the saved density, scale, and accent, Save persists
 - **Spin artwork while playing** toggle in Appearance (on by default) — spins the groove ring over the artwork while a track plays
@@ -62,10 +67,19 @@ A fast desktop music player built with **Rust, Tauri 2, and Svelte** — multi-s
 
 ## Screenshots
 
-| Player | *(more shots welcome — PRs/issues with captures are appreciated)* |
-| --- | --- |
+![Studio Search](screenshots/search.png)
 
-The screenshot above shows the Player in the default **Zen** theme. Library, Search, and Settings follow the same density tokens and theme variables, so every view rescales cleanly between Compact and Spacious.
+*Studio Search in Zen while a track keeps playing — hero search, source chips, and the now-playing bar.*
+
+| Studio Library | Studio Settings |
+| --- | --- |
+| ![Studio Library](screenshots/library.png) | ![Studio Settings](screenshots/settings.png) |
+
+*Library and Settings follow the active theme and accent color; the Appearance tab switches between Studio and Classic, themes, accent colors, density, and UI scale.*
+
+![Studio Player — yax03 DOWN](screenshots/player-yax03.jpg)
+
+*The Player tab renders the full classic Player view edge to edge; the screenshot at the top shows the same view with a different track playing. Every view rescales cleanly between Compact and Spacious density presets.*
 
 ## Tech Stack
 
@@ -120,7 +134,7 @@ Point a desktop shortcut at it for one-click, terminal-free launching. (The `.ex
 └── saves\       # imported and downloaded audio files
 ```
 
-Playlists, theme, density, and UI scale are stored in the WebView's local storage.
+Playlists, theme, accent color, interface style, density, UI scale, and other UI preferences are stored in the WebView's local storage.
 
 ## Project Structure
 
@@ -131,7 +145,7 @@ Music Player/
 ├── public/                 # src/frontend/public — app logo + themes
 └── src/
     ├── frontend/           # Svelte UI
-    │   ├── components/     # Library, Player, Search, Settings, tray panel
+    │   ├── components/     # Studio hero/bar, Library, Player, Search, Settings, tray panel
     │   ├── stores/         # player + library state
     │   ├── commands/       # typed Tauri command wrappers
     │   ├── lib/            # theme + appearance helpers
@@ -162,6 +176,6 @@ Music Player/
 
 ## Tray Tips
 
-- Closing the window (X button) **hides the app to the tray** — it does not quit. Use the tray right-click menu → **Quit** to exit fully (this also stops the dev server when running via `npm run tauri dev`).
+- Closing the window (X button) **hides the app to the tray** — it does not quit. The main WebView2 UI is unloaded to keep background playback light, and reopening from the tray or relaunching the app recreates the window on the current track. Use the tray right-click menu → **Quit** to exit fully (this also stops the dev server when running via `npm run tauri dev`).
 - If you don't see the Music Player icon, click the **^** overflow button in the Windows notification area.
-- The mini panel syncs track, position, and volume with the main window automatically; prev/next act on your library queue.
+- The mini panel syncs track, position, and volume with the main window automatically; prev/next act on your library queue, and the mini panel's WebView is destroyed when hidden to save memory.

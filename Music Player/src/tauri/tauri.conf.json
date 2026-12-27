@@ -2,7 +2,7 @@
   "$schema": "https://tauri.app/schema/tauri-conf.json",
   "productName": "Tauri Music Player",
   "identifier": "com.tauri-music-player.app",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "build": {
     "frontendDist": "../../dist",
     "devUrl": "http://localhost:1420",
@@ -20,23 +20,6 @@
         "title": "Music Player",
         "resizable": true,
         "fullscreen": false
-      },
-      {
-        "label": "mini",
-        "title": "",
-        "width": 336,
-        "height": 320,
-        "resizable": false,
-        "maximizable": false,
-        "minimizable": false,
-        "decorations": false,
-        "transparent": false,
-        "backgroundColor": "#0a0e14",
-        "shadow": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "visible": false,
-        "focus": true
       }
     ],
     "security": {

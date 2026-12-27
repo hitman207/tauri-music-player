@@ -11,7 +11,11 @@
   import { download, previewTrack } from '../commands/download';
   import { runSearchQuery } from '../commands/search';
   import { refreshLibrary } from '../stores/libraryStore';
+  import StudioSearchHero from './StudioSearchHero.svelte';
   import { currentTrack, isPlaying, currentTime, duration, isPreviewing, playPreview, stopPreview, searchLanguage, searchRegion, searchSafeSearch, searchDateAfter, searchMusicOnly } from '../stores/playerStore';
+
+  // Studio skin shows the editorial hero (with search built in) above the results.
+  export let studio = false;
 
   export type AudioSource = 'youtube' | 'soundcloud' | 'bilibili' | 'niconico' | 'local' | 'all';
   export type ViewMode = 'grid' | 'list';
@@ -476,6 +480,16 @@
   }
 </script>
 
+{#if studio}
+  <StudioSearchHero
+    bind:value={$searchQuery}
+    activeSource={$activeSource}
+    onSearch={handleSearch}
+    onSourceChange={setSource}
+    onClear={clearSearch}
+  />
+{/if}
+
 <!-- Search Bar -->
 <div class="search-bar" role="search" aria-label="Search media">
   <div class="search-input-container">
@@ -500,13 +514,15 @@
   </div>
 </div>
 
-<div class="source-tabs" role="tablist" aria-label="Search sources">
-  {#each SOURCES as source}
-    <button type="button" class="source-tab" class:active={$activeSource === source.id} class:youtube={source.id === 'youtube'} class:soundcloud={source.id === 'soundcloud'} class:bilibili={source.id === 'bilibili'} class:niconico={source.id === 'niconico'} class:local={source.id === 'local'} class:grid={source.id === 'all'} on:click={() => setSource(source.id)} role="tab" aria-selected={$activeSource === source.id} aria-label={source.label}>
-      <span class="tab-label">{source.label}</span>
-    </button>
-  {/each}
-</div>
+{#if !studio}
+  <div class="source-tabs" role="tablist" aria-label="Search sources">
+    {#each SOURCES as source}
+      <button type="button" class="source-tab" class:active={$activeSource === source.id} class:youtube={source.id === 'youtube'} class:soundcloud={source.id === 'soundcloud'} class:bilibili={source.id === 'bilibili'} class:niconico={source.id === 'niconico'} class:local={source.id === 'local'} class:grid={source.id === 'all'} on:click={() => setSource(source.id)} role="tab" aria-selected={$activeSource === source.id} aria-label={source.label}>
+        <span class="tab-label">{source.label}</span>
+      </button>
+    {/each}
+  </div>
+{/if}
 
 <div class="results-controls">
   <div class="controls-left">

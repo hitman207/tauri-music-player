@@ -673,6 +673,97 @@ impl PlaybackEngine {
 
 type PlaybackEngineState = Arc<Mutex<Option<PlaybackEngine>>>;
 
+/// Queue mirrored from the frontend so playback can auto-advance and the mini
+/// panel can skip tracks while the main WebView is destroyed.
+pub struct PlaybackQueue {
+    paths: Vec<String>,
+    repeat: String,
+    shuffle: bool,
+    autoplay: bool,
+}
+
+pub type PlaybackQueueState = Mutex<PlaybackQueue>;
+
+impl PlaybackQueue {
+    fn current_index(&self, current_path: Option<&str>) -> Option<usize> {
+        current_path.and_then(|p| self.paths.iter().position(|q| q == p))
+    }
+}
+
+/// Time-seeded random index in `0..len`, avoiding `exclude` when possible.
+fn random_other_index(len: usize, exclude: Option<usize>) -> usize {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut x = nanos ^ (nanos >> 33);
+    x = x.wrapping_mul(0xff51afd7ed558ccd);
+    x ^= x >> 33;
+    match exclude {
+        Some(cur) if len > 1 => {
+            let pick = (x % (len as u64 - 1)) as usize;
+            if pick >= cur {
+                pick + 1
+            } else {
+                pick
+            }
+        }
+        _ => (x % len as u64) as usize,
+    }
+}
+
+/// Next track when a track ends with the main WebView gone. Mirrors the
+/// frontend endOfTrack rules using the synced queue.
+fn next_background_path(app: &AppHandle, current_path: Option<&str>) -> Option<String> {
+    let queue_state = app.try_state::<PlaybackQueueState>()?;
+    let queue = queue_state.lock().ok()?;
+    // Mirrors the frontend endOfTrack order: repeat-one replays even with autoplay off.
+    if queue.repeat == "one" {
+        return current_path.map(str::to_string);
+    }
+    if !queue.autoplay {
+        return None;
+    }
+    if queue.paths.is_empty() {
+        return None;
+    }
+    let cur = queue.current_index(current_path);
+    if queue.shuffle && queue.paths.len() > 1 {
+        return Some(queue.paths[random_other_index(queue.paths.len(), cur)].clone());
+    }
+    match cur {
+        Some(i) if i + 1 < queue.paths.len() => Some(queue.paths[i + 1].clone()),
+        None => Some(queue.paths[0].clone()),
+        Some(_) if queue.repeat == "all" => Some(queue.paths[0].clone()),
+        Some(_) => None,
+    }
+}
+
+/// Target track for manual prev/next from the mini panel.
+fn skip_target_path(app: &AppHandle, current_path: Option<&str>, direction: &str) -> Option<String> {
+    let queue_state = app.try_state::<PlaybackQueueState>()?;
+    let queue = queue_state.lock().ok()?;
+    let len = queue.paths.len();
+    if len == 0 {
+        return None;
+    }
+    let cur = queue.current_index(current_path);
+    let idx = if direction == "prev" {
+        match cur {
+            Some(i) => (i + len - 1) % len,
+            None => len - 1,
+        }
+    } else if queue.shuffle && len > 1 {
+        random_other_index(len, cur)
+    } else {
+        match cur {
+            Some(i) => (i + 1) % len,
+            None => 0,
+        }
+    };
+    Some(queue.paths[idx].clone())
+}
+
 pub fn init_playback_state(app: &AppHandle) {
     let engine = match PlaybackEngine::new() {
         Ok(engine) => Some(engine),
@@ -682,6 +773,12 @@ pub fn init_playback_state(app: &AppHandle) {
         }
     };
     app.manage(PlaybackEngineState::new(Mutex::new(engine)));
+    app.manage(PlaybackQueueState::new(PlaybackQueue {
+        paths: Vec::new(),
+        repeat: "off".to_string(),
+        shuffle: false,
+        autoplay: true,
+    }));
 
     // Start position update timer
     let app_handle = app.clone();
@@ -702,6 +799,33 @@ pub fn init_playback_state(app: &AppHandle) {
                 let _ = app_handle.emit("playback-state", &state);
                 if ended {
                     let _ = app_handle.emit("track-ended", &state);
+                    // With the main WebView gone, the frontend cannot advance; do it in Rust.
+                    if app_handle.get_webview_window("main").is_none() {
+                        if let Some(next_path) =
+                            next_background_path(&app_handle, state.current_path.as_deref())
+                        {
+                            // Engine lock is taken only after the queue lock is released.
+                            let next_state = {
+                                let mut engine_guard = engine_state.lock().unwrap();
+                                match engine_guard.as_mut() {
+                                    Some(engine) => match engine.play_file(&next_path) {
+                                        Ok(()) => Some(engine.get_state()),
+                                        Err(e) => {
+                                            eprintln!(
+                                                "auto-advance: failed to play {}: {}",
+                                                next_path, e
+                                            );
+                                            None
+                                        }
+                                    },
+                                    None => None,
+                                }
+                            };
+                            if let Some(next_state) = next_state {
+                                let _ = app_handle.emit("playback-state", &next_state);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -856,4 +980,45 @@ pub async fn get_state(engine: State<'_, PlaybackEngineState>) -> Result<Playbac
     } else {
         Err("Playback engine not initialized".to_string())
     }
+}
+
+#[tauri::command]
+pub async fn set_playback_queue(
+    paths: Vec<String>,
+    repeat: String,
+    shuffle: bool,
+    autoplay: bool,
+    queue: State<'_, PlaybackQueueState>,
+) -> Result<(), String> {
+    let mut q = queue.lock().map_err(|e| e.to_string())?;
+    q.paths = paths;
+    q.repeat = repeat;
+    q.shuffle = shuffle;
+    q.autoplay = autoplay;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn skip_track(
+    direction: String,
+    app: AppHandle,
+    engine: State<'_, PlaybackEngineState>,
+) -> Result<(), String> {
+    if direction != "next" && direction != "prev" {
+        return Err(format!("Invalid skip direction: {}", direction));
+    }
+    let current_path = {
+        let engine_guard = engine.lock().unwrap();
+        engine_guard
+            .as_ref()
+            .and_then(|engine| engine.get_state().current_path)
+    };
+    let Some(target) = skip_target_path(&app, current_path.as_deref(), &direction) else {
+        return Ok(());
+    };
+    let mut engine_guard = engine.lock().unwrap();
+    let engine = engine_guard
+        .as_mut()
+        .ok_or_else(|| "Playback engine not initialized".to_string())?;
+    engine.play_file(&target)
 }

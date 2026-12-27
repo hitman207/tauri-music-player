@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { emitTo, listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { skipTrack } from '../commands/playback';
   import {
     currentTrack,
     isPlaying,
@@ -126,7 +127,7 @@
 
   <!-- Controls -->
   <div class="flex items-center justify-between gap-2 mb-3">
-    <button on:click={() => { void emitTo('main', 'tray-skip', 'prev').catch(() => { /* fallback: local no-op */ }); }} class="w-9 h-9 flex items-center justify-center p-2 hover:text-[var(--accent,#67e8f9)] transition-colors shrink-0">
+    <button on:click={() => { void skipTrack('prev').catch(() => {}); }} class="w-9 h-9 flex items-center justify-center p-2 hover:text-[var(--accent,#67e8f9)] transition-colors shrink-0">
       <svg class="w-5 h-5 block" viewBox="0 0 24 24" fill="currentColor">
         <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
       </svg>
@@ -145,7 +146,7 @@
         </svg>
       {/if}
     </button>
-    <button on:click={() => { void emitTo('main', 'tray-skip', 'next').catch(() => { /* fallback: local no-op */ }); }} class="w-9 h-9 flex items-center justify-center p-2 hover:text-[var(--accent,#67e8f9)] transition-colors shrink-0">
+    <button on:click={() => { void skipTrack('next').catch(() => {}); }} class="w-9 h-9 flex items-center justify-center p-2 hover:text-[var(--accent,#67e8f9)] transition-colors shrink-0">
       <svg class="w-5 h-5 block" viewBox="0 0 24 24" fill="currentColor">
         <path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z" />
       </svg>

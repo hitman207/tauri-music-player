@@ -96,6 +96,47 @@ test('nav style reader accepts full and icons only', () => {
   );
 });
 
+test('ui skin guard accepts classic and studio only', () => {
+  for (const skin of ['classic', 'studio']) {
+    assert.equal(appearance.isUiSkin(skin), true, skin);
+  }
+  for (const value of [null, undefined, '', 'classic ', 'Studio', 'STUDIO', 'modern', 1, {}]) {
+    assert.equal(appearance.isUiSkin(value), false, String(value));
+  }
+});
+
+test('ui skin reader defaults to studio, accepts classic, and falls back on bad or unavailable storage', () => {
+  assert.equal(readFrom({}, () => appearance.readUiSkin()), 'studio');
+  assert.equal(readFrom({ ui_skin: 'classic' }, () => appearance.readUiSkin()), 'classic');
+  assert.equal(readFrom({ ui_skin: 'studio' }, () => appearance.readUiSkin()), 'studio');
+  assert.equal(readFrom({ ui_skin: 'modern' }, () => appearance.readUiSkin()), 'studio');
+  assert.equal(
+    withStorage(() => { throw new Error('blocked'); }, () => appearance.readUiSkin()),
+    'studio'
+  );
+});
+
+test('applyUiSkin writes the dataset attribute and falls back to studio', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const dataset = {};
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    writable: true,
+    value: { documentElement: { dataset } },
+  });
+  try {
+    appearance.applyUiSkin('studio');
+    assert.equal(dataset.uiSkin, 'studio');
+    appearance.applyUiSkin('classic');
+    assert.equal(dataset.uiSkin, 'classic');
+    appearance.applyUiSkin('bogus');
+    assert.equal(dataset.uiSkin, 'studio');
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'document', previous);
+    else delete globalThis.document;
+  }
+});
+
 test('artwork spin defaults on and only accepts true or false', () => {
   assert.equal(readFrom({}, () => appearance.readArtworkSpin()), true);
   assert.equal(readFrom({ ui_artwork_spin: 'true' }, () => appearance.readArtworkSpin()), true);

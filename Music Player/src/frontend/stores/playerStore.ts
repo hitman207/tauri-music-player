@@ -17,6 +17,7 @@ import {
   isDensityPreset,
   isNavStyle,
   isStartupView,
+  isUiSkin,
   normalizeUiScale,
   readAccentColor,
   readArtworkSpin,
@@ -25,10 +26,12 @@ import {
   readShowNowPlayingBar,
   readStartupView,
   readUiScale,
+  readUiSkin,
   type AccentColor,
   type DensityPreset,
   type NavStyle,
   type StartupView,
+  type UiSkin,
 } from '../lib/appearance';
 
 export type Theme = 'retro' | 'classic' | 'zen' | 'dark' | 'light' | 'ocean' | 'neon' | 'forest' | 'gold' | 'ember';
@@ -75,6 +78,7 @@ export const artworkSpin = writable<boolean>(readArtworkSpin());
 export const startupView = writable<StartupView>(readStartupView());
 export const navStyle = writable<NavStyle>(readNavStyle());
 export const showNowPlayingBar = writable<boolean>(readShowNowPlayingBar());
+export const uiSkin = writable<UiSkin>(readUiSkin());
 
 export interface PlayableTrack {
   id: string;
@@ -113,6 +117,7 @@ export function saveSettings(settings: {
   startupView?: StartupView;
   navStyle?: NavStyle;
   showNowPlayingBar?: boolean;
+  uiSkin?: UiSkin;
 }) {
   if (settings.musicFolder !== undefined) {
     musicFolder.set(settings.musicFolder);
@@ -183,6 +188,10 @@ export function saveSettings(settings: {
     showNowPlayingBar.set(settings.showNowPlayingBar);
     localStorage.setItem('ui_show_now_playing_bar', String(settings.showNowPlayingBar));
   }
+  if (settings.uiSkin !== undefined && isUiSkin(settings.uiSkin)) {
+    uiSkin.set(settings.uiSkin);
+    localStorage.setItem('ui_skin', settings.uiSkin);
+  }
 }
 
 export function resetSettings() {
@@ -211,6 +220,7 @@ export function resetSettings() {
   startupView.set('player');
   navStyle.set('full');
   showNowPlayingBar.set(true);
+  uiSkin.set('studio');
 
   localStorage.setItem('search_language', '');
   localStorage.setItem('search_region', '');
@@ -222,6 +232,7 @@ export function resetSettings() {
   localStorage.setItem('ui_startup_view', 'player');
   localStorage.setItem('ui_nav_style', 'full');
   localStorage.setItem('ui_show_now_playing_bar', 'true');
+  localStorage.setItem('ui_skin', 'studio');
 }
 
 export const playerStore = derived(

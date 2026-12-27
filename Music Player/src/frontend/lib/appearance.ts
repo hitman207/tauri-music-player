@@ -118,6 +118,30 @@ export function readNavStyle(): NavStyle {
   return isNavStyle(v) ? v : 'full';
 }
 
+export type UiSkin = 'classic' | 'studio';
+export const DEFAULT_UI_SKIN: UiSkin = 'studio';
+export const UI_SKINS: { id: UiSkin; label: string; description: string }[] = [
+  { id: 'studio', label: 'Studio', description: 'Editorial top nav with theme-aware accents' },
+  { id: 'classic', label: 'Classic', description: 'Original sidebar layout' }
+];
+
+export function isUiSkin(v: unknown): v is UiSkin {
+  return v === 'classic' || v === 'studio';
+}
+
+export function readUiSkin(): UiSkin {
+  const v = readStored('ui_skin');
+  return isUiSkin(v) ? v : DEFAULT_UI_SKIN;
+}
+
+export function applyUiSkin(skin: UiSkin): void {
+  try {
+    document.documentElement.dataset.uiSkin = isUiSkin(skin) ? skin : DEFAULT_UI_SKIN;
+  } catch {
+    // No DOM available — ignore.
+  }
+}
+
 export function readArtworkSpin(): boolean {
   return readBool('ui_artwork_spin', true);
 }

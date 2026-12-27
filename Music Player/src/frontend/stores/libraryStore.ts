@@ -1,6 +1,6 @@
 import { writable, derived, get } from 'svelte/store';
 import { getLibrary, removeFromLibrary, type Song } from '../commands/library';
-import { stopTrack as stopTrackCmd } from '../commands/playback';
+import { stopTrack as stopTrackCmd, setPlaybackQueue } from '../commands/playback';
 import { setCurrentAndPlay, currentTrack, activeTab, skipRequest, endOfTrack, repeat, shuffle, isPlaying, lastPlaybackError } from './playerStore';
 
 /* ──────────────────────────────────────────────────────────
@@ -405,6 +405,33 @@ endOfTrack.subscribe(flag => {
     }
   }
   playTrack(q[target], q);
+});
+
+// Keep the Rust playback queue in sync so background auto-advance and the mini
+// panel's skip buttons work while the main WebView is destroyed.
+const playbackQueueSync = derived(
+  [queue, repeat, shuffle, autoPlayEnabled, currentTrack, library, playlists, selectedPlaylistId],
+  ([$queue, $repeat, $shuffle, $autoPlay]) => {
+    let list = $queue;
+    if ($autoPlay && list.length < 2) {
+      const fallback = autoPlayTracks();
+      if (fallback.length > 0) list = fallback;
+    }
+    return {
+      paths: list
+        .map(t => t.sourceUrl)
+        .filter((p): p is string => typeof p === 'string' && p.length > 0),
+      repeat: $repeat,
+      shuffle: $shuffle,
+      autoplay: $autoPlay,
+    };
+  }
+);
+
+playbackQueueSync.subscribe(({ paths, repeat: repeatMode, shuffle: shuffleOn, autoplay }) => {
+  try {
+    void setPlaybackQueue(paths, repeatMode, shuffleOn, autoplay).catch(() => {});
+  } catch {}
 });
 
 export function setActiveSection(section: SidebarSection) {

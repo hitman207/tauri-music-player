@@ -1,4 +1,6 @@
 <script lang="ts">
+  import './studio.css';
+  import './studio-views.css';
   import { onMount, onDestroy } from 'svelte';
   import { get } from 'svelte/store';
   import { fade } from 'svelte/transition';
@@ -34,17 +36,22 @@
     accentColor,
     startupView,
     navStyle,
-    showNowPlayingBar
+    showNowPlayingBar,
+    uiSkin
   } from './stores/playerStore';
 
   import PlayerView from './components/PlayerView.svelte';
   import LibraryView from './components/LibraryView.svelte';
   import SearchView from './components/SearchView.svelte';
   import SettingsModal from './components/SettingsModal.svelte';
+  import StudioPlayerBar from './components/StudioPlayerBar.svelte';
   import { autoPlayEnabled, toggleAutoPlay, setAutoPlay } from './stores/libraryStore';
   import { loadTheme } from './lib/theme';
-  import { applyAccent, applyAppearance } from './lib/appearance';
+  import { applyAccent, applyAppearance, applyUiSkin } from './lib/appearance';
   import { truncateWords } from './lib/format';
+
+  // Apply the saved UI skin before first paint; the reactive statement below keeps it in sync.
+  applyUiSkin(get(uiSkin));
 
   // Read saved theme before the first reactive loadTheme() run so a reload keeps it.
   const savedTheme = localStorage.getItem('theme');
@@ -60,6 +67,11 @@
   $: loadTheme(theme);
   $: applyAccent($accentColor, theme);
   $: applyAppearance($densityPreset, $uiScale);
+  $: applyUiSkin($uiSkin);
+
+  function handleStudioCta() {
+    activeTab.set(activeTabVal === 'player' ? 'library' : 'player');
+  }
 
   // Keyboard Shortcuts Handler
   function handleKeyDown(e: KeyboardEvent) {
@@ -161,7 +173,111 @@
   });
 </script>
 
-<div class="app-layout" class:nav-icons={$navStyle === 'icons'} class:no-now-playing-bar={!$showNowPlayingBar}>
+{#if $uiSkin === 'studio'}
+<div class="ui-studio studio-shell">
+  <header class="studio-header">
+    <div class="studio-header-inner">
+      <button
+        type="button"
+        class="studio-brand"
+        on:click={() => activeTab.set('player')}
+        aria-label="Tauri Player — open Player"
+      >
+        <span class="studio-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5" opacity="0.5" />
+            <circle cx="12" cy="12" r="5.2" stroke="currentColor" stroke-width="1.5" opacity="0.85" />
+            <circle cx="12" cy="12" r="1.9" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="studio-brand-word">Tauri <em>Player</em></span>
+      </button>
+
+      <nav class="studio-nav" aria-label="Primary navigation">
+        <button
+          type="button"
+          class="studio-nav-tab"
+          class:is-active={activeTabVal === 'player'}
+          aria-current={activeTabVal === 'player' ? 'page' : undefined}
+          on:click={() => activeTab.set('player')}
+        >Player</button>
+        <button
+          type="button"
+          class="studio-nav-tab"
+          class:is-active={activeTabVal === 'library'}
+          aria-current={activeTabVal === 'library' ? 'page' : undefined}
+          on:click={() => activeTab.set('library')}
+        >Library</button>
+        <button
+          type="button"
+          class="studio-nav-tab"
+          class:is-active={activeTabVal === 'search'}
+          aria-current={activeTabVal === 'search' ? 'page' : undefined}
+          on:click={() => activeTab.set('search')}
+        >Search</button>
+      </nav>
+
+      <div class="studio-header-actions">
+        <button
+          type="button"
+          class="studio-icon-btn studio-header-search"
+          on:click={() => activeTab.set('search')}
+          aria-label="Search music"
+          title="Search"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m16 16 4.5 4.5" />
+          </svg>
+        </button>
+        <button type="button" class="studio-btn studio-btn--gold studio-header-cta" on:click={handleStudioCta}>
+          {activeTabVal === 'player' ? 'Browse Library' : 'Now Playing'}
+        </button>
+        <button
+          type="button"
+          class="studio-icon-btn"
+          on:click={() => isSettingsOpen.set(true)}
+          aria-label="Open settings"
+          title="Settings"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio-content">
+    {#key activeTabVal}
+      <div
+        class="studio-view"
+        class:studio-view--library={activeTabVal === 'library'}
+        class:studio-view--player={activeTabVal === 'player'}
+        transition:fade={{ duration: 200 }}
+      >
+        {#if activeTabVal === 'player'}
+          <PlayerView />
+        {:else if activeTabVal === 'library'}
+          <LibraryView />
+        {:else if activeTabVal === 'search'}
+          <div class="studio-search"><SearchView studio={true} /></div>
+        {/if}
+      </div>
+    {/key}
+  </main>
+
+  {#if activeTabVal !== 'player'}
+    <StudioPlayerBar />
+  {/if}
+
+  {#if isSettings}
+    <SettingsModal />
+  {/if}
+</div>
+{:else}
+<div class="app-layout ui-classic" class:nav-icons={$navStyle === 'icons'} class:no-now-playing-bar={!$showNowPlayingBar}>
   <!-- Main Navigation Sidebar / Bar -->
   <nav class="app-nav">
     <div class="nav-brand">
@@ -291,6 +407,7 @@
     <SettingsModal />
   {/if}
 </div>
+{/if}
 
 <style>
   :global(body) {
